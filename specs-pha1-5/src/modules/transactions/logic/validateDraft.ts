@@ -1,0 +1,78 @@
+import { t, type ViKey } from '@/core/i18n/vi';
+import { validateAmount } from '@/core/money';
+import { validateIsoDateForEntry } from '@/core/date';
+import { MAX_TAGS_PER_TRANSACTION } from '@/core/palette';
+import { normalizeNameKey, normalizeTagName, validateTagName } from '@/core/text';
+import type { CreateTransactionInput, FieldErrors, ValidationContext } from '../types';
+
+export const NOTE_MAX = 200;
+
+const err = (code: string) => ({ code, message: t(`error.${code}` as ViKey) });
+
+/** Cắt đầu cuối; rỗng → null (BR-F01-06). */
+export function normalizeNote(note: string | null): string | null {
+  const n = (note ?? '').trim();
+  return n === '' ? null : n;
+}
+
+/**
+ * Chuẩn hóa danh sách thẻ (BR-F01-07): bỏ thẻ rỗng sau chuẩn hóa không được (vẫn là lỗi), trùng theo
+ * name_key tính một, giữ cách viết của lần xuất hiện đầu tiên.
+ */
+export function normalizeTagList(names: readonly string[]): { name: string; nameKey: string }[] {
+  const seen = new Set<string>();
+  const out: { name: string; nameKey: string }[] = [];
+  for (const raw of names) {
+    const name = normalizeTagName(raw);
+    const nameKey = normalizeNameKey(name);
+    if (seen.has(nameKey)) continue;
+    seen.add(nameKey);
+    out.push({ name, nameKey });
+  }
+  return out;
+}
+
+export function validateTransactionDraft(
+  d: Omit<CreateTransactionInput, 'id'>,
+  ctx: ValidationContext,
+): FieldErrors {
+  const errors: FieldErrors = {};
+
+  const amountErr = validateAmount(d.amount);
+  if (amountErr) errors.amount = amountErr;
+
+  // Hạng mục (BR-F01-04). Khi sửa, được giữ nguyên hạng mục đã lưu trữ.
+  if (d.categoryId === null) errors.categoryId = err('CATEGORY_REQUIRED');
+  else if (ctx.category === null) errors.categoryId = err('CATEGORY_NOT_FOUND');
+  else if (ctx.category.kind !== d.kind) errors.categoryId = err('CATEGORY_KIND_MISMATCH');
+  else if (ctx.category.archived && ctx.existing?.categoryId !== d.categoryId) {
+    errors.categoryId = err('CATEGORY_ARCHIVED');
+  }
+
+  // Ví (BR-F01-05)
+  if (d.walletId === null) errors.walletId = err('WALLET_REQUIRED');
+  else if (ctx.wallet === null) errors.walletId = err('WALLET_NOT_FOUND');
+  else if (ctx.wallet.archived && ctx.existing?.walletId !== d.walletId) errors.walletId = err('WALLET_ARCHIVED');
+
+  // Ngày (BR-F01-03)
+  const dateCode = validateIsoDateForEntry(d.occurredOn, ctx.today);
+  if (dateCode) errors.occurredOn = err(dateCode);
+
+  // Ghi chú (BR-F01-06)
+  const note = normalizeNote(d.note);
+  if (note !== null && [...note].length > NOTE_MAX) errors.note = err('NOTE_TOO_LONG');
+
+  // Thẻ (BR-F01-07): lỗi tên thẻ đầu tiên thắng; sau đó mới đếm số thẻ khác nhau.
+  for (const raw of d.tagNames) {
+    const code = validateTagName(raw);
+    if (code) {
+      errors.tagNames = err(code);
+      break;
+    }
+  }
+  if (!errors.tagNames && normalizeTagList(d.tagNames).length > MAX_TAGS_PER_TRANSACTION) {
+    errors.tagNames = err('TAG_TOO_MANY');
+  }
+
+  return errors;
+}

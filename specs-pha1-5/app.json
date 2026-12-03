@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "Quản lý chi tiêu",
+    "slug": "quan-ly-chi-tieu",
+    "version": "0.1.0",
+    "scheme": "chitieu",
+    "orientation": "portrait",
+    "platforms": [
+      "android"
+    ],
+    "android": {
+      "package": "vn.edu.doan.chitieu"
+    },
+    "plugins": [
+      "expo-sqlite",
+      "expo-router",
+      "expo-notifications"
+    ],
+    "newArchEnabled": true
+  }
+}

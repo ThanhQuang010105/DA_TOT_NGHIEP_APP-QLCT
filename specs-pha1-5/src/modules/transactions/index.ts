@@ -1,0 +1,78 @@
+// Cửa chung của module `transactions`. Phần xuất khẩu mở rộng dần theo T24–T30.
+export type {
+  Category,
+  LastUsed,
+  TagInput,
+  TransactionListRow,
+  TransactionPatch,
+  CategoryRepo,
+  CreateTransactionInput,
+  FieldErrors,
+  FormDefaults,
+  OnTransactionChanged,
+  Transaction,
+  TransactionChangeEvent,
+  TransactionCursor,
+  TransactionDetail,
+  TransactionFilter,
+  TransactionListItem,
+  TransactionPage,
+  TransactionRepo,
+  TransactionService,
+  TransactionServiceDeps,
+  TransactionUi,
+  TransactionSnapshot,
+  UpdateTransactionInput,
+  ValidationContext,
+} from './types';
+export { createTransactionService } from './logic/createTransactionService';
+export { groupByDate } from './logic/groupByDate';
+export type { DateGroup } from './logic/groupByDate';
+export { getFormDefaults } from './logic/formDefaults';
+export { normalizeNote, normalizeTagList, validateTransactionDraft } from './logic/validateDraft';
+export type {
+  CategoryService,
+  CategoryServiceDeps,
+  CreateCategoryInput,
+  NewCategory,
+  Tag,
+  TagRepo,
+  TagService,
+  TagServiceDeps,
+  TagWithCount,
+  UpdateCategoryInput,
+} from './types';
+export { createCategoryService } from './logic/categoryService';
+export { createTagService } from './logic/tagService';
+export { validateCategoryDraft } from './logic/validateCategory';
+export { createCategoryRepo } from './data/categoryRepo';
+export { createTagRepo } from './data/tagRepo';
+export type {
+  BalanceService,
+  BalanceServiceDeps,
+  BalanceSummary,
+  CreateTransferInput,
+  FlowTotals,
+  SourceBalanceCheck,
+  TransferDetail,
+  TransferPatch,
+  TransferService,
+  TransferServiceDeps,
+  UpdateTransferInput,
+  WalletBalance,
+} from './types';
+export { createTransferService } from './logic/transferService';
+export { createBalanceService } from './logic/balanceService';
+export { validateTransferDraft } from './logic/validateTransfer';
+export type {
+  CategoryTotal,
+  DayTotals,
+  KindTotals,
+  RecurringBatchResult,
+  RecurringDraft,
+  TransactionsApi,
+  TransactionsApiDeps,
+} from './types';
+export { createTransactionsApi } from './logic/transactionsApi';
+export { createTransactionRepo } from './data/transactionRepo';
+
