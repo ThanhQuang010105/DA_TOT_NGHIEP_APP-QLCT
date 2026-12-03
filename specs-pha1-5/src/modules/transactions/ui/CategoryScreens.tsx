@@ -1,7 +1,6 @@
-import { Icon, type IconName } from '@/shared/Icon';
 import { useRouter } from 'expo-router';
 import React, { useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { t } from '@/core/i18n/vi';
 import { COLOR_PALETTE } from '@/core/palette';
 import { compareNamesVi, normalizeNameKey, normalizeTagName } from '@/core/text';
@@ -9,17 +8,18 @@ import type { AppError, CategoryKind } from '@/core/types';
 import { notifyDataChanged } from '@/shared/dataEvents';
 import { fieldMsg, topMsg } from '@/shared/errors';
 import { useLoad } from '@/shared/hooks';
+import { Icon } from '@/shared/Icon';
 import { categoryIcon } from '@/shared/icons';
-import { colors, sizes } from '@/shared/theme';
+import { colors, shadow, sizes } from '@/shared/theme';
 import {
-  Async, BottomSheet, Button, ColorPicker, ConfirmDialog, EmptyState, IconBadge, IconGrid, ListRow, Screen, SectionHeader,
+  Async, Banner, BottomSheet, Button, Card, ColorPicker, ConfirmDialog, EmptyState, IconBadge, IconGrid, ListRow, Screen, SectionHeader,
   Segmented, TextField, useDiscardGuard, useSnackbar,
 } from '@/shared/ui';
 import type { Category, TransactionUi } from '../types';
 
 const KINDS: { value: CategoryKind; label: string }[] = [
-  { value: 'expense', label: 'Chi' },
-  { value: 'income', label: 'Thu' },
+  { value: 'expense', label: 'Hạng mục Chi' },
+  { value: 'income', label: 'Hạng mục Thu' },
 ];
 
 /** SCR-20 Quản lý hạng mục. */
@@ -43,17 +43,17 @@ export function CategoryManageScreen(props: { ui: TransactionUi }) {
               key={c.id}
               testID={`category-row-${c.id}`}
               title={c.name}
-              subtitle={c.isDefault ? 'Mặc định' : undefined}
+              subtitle={c.isDefault ? 'Mặc định hệ thống' : undefined}
               left={<IconBadge icon={categoryIcon(c.icon)} color={c.color} />}
               chevron
               onPress={() => router.push(`/settings/category/${c.id}`)}
             />
           );
           return (
-            <View>
+            <View style={{ gap: 10 }}>
               <View style={styles.list}>{active.map(row)}</View>
               {archived.length > 0 ? (
-                <View>
+                <View style={{ gap: 6 }}>
                   <SectionHeader title={`Đã lưu trữ (${archived.length})`} actionLabel={showArchived ? 'Thu gọn' : 'Mở'} onAction={() => setShowArchived((v) => !v)} />
                   {showArchived ? <View style={styles.list}>{archived.map(row)}</View> : null}
                 </View>
@@ -103,7 +103,7 @@ function CategoryForm(props: { ui: TransactionUi; isNew: boolean; category: Cate
   const [kind, setKind] = useState<CategoryKind>(c?.kind ?? props.kind);
   const [name, setName] = useState(c?.name ?? '');
   const [icon, setIcon] = useState(c?.icon ?? 'ellipsis');
-  const [color, setColor] = useState(c?.color ?? COLOR_PALETTE.find((x) => !props.used.includes(x)) ?? '#616161');
+  const [color, setColor] = useState<string>(c?.color ?? COLOR_PALETTE.find((x) => !props.used.includes(x)) ?? COLOR_PALETTE[9]);
   const [error, setError] = useState<AppError | null>(null);
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -152,12 +152,26 @@ function CategoryForm(props: { ui: TransactionUi; isNew: boolean; category: Cate
   return (
     <Screen footer={readOnly ? <Button testID="category-restore" label="Khôi phục" onPress={restore} /> : <Button testID="category-save" label={t('common.save')} onPress={save} disabled={busy} />}>
       {guard}
-      {topMsg(error) ? <Text style={styles.top}>{topMsg(error)}</Text> : null}
-      {readOnly ? <Text style={styles.note}>Hạng mục đã lưu trữ. Hãy khôi phục hạng mục trước khi sửa.</Text> : null}
-      <TextField testID="category-name" label="Tên hạng mục" value={name} onChangeText={touch(setName)} maxLength={30} counterFrom={0} editable={!readOnly} error={fieldMsg(error, 'name')} />
-      {props.isNew ? <Segmented options={KINDS} value={kind} onChange={touch(setKind)} testID="category-form-kind" /> : <Text style={styles.note}>{`Loại: ${kind === 'expense' ? 'Chi' : 'Thu'}`}</Text>}
-      <IconGrid label="Biểu tượng" value={icon} color={color} onChange={touch(setIcon)} disabled={readOnly} error={fieldMsg(error, 'icon')} />
-      <ColorPicker label="Màu" value={color} onChange={touch(setColor)} disabled={readOnly} error={fieldMsg(error, 'color')} />
+      {topMsg(error) ? <Banner tone="danger" text={topMsg(error)!} /> : null}
+      {readOnly ? <Banner tone="warning" text="Hạng mục đã lưu trữ. Hãy khôi phục hạng mục trước khi sửa." /> : null}
+
+      <Card>
+        <View style={styles.previewHead}>
+          <IconBadge icon={categoryIcon(icon)} color={color} size={52} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.previewTitle} numberOfLines={1}>{name.trim() || 'Tên hạng mục mới'}</Text>
+            <Text style={styles.previewSub}>{kind === 'expense' ? 'Hạng mục Chi tiêu' : 'Hạng mục Thu nhập'}</Text>
+          </View>
+        </View>
+        <TextField testID="category-name" label="Tên hạng mục" value={name} onChangeText={touch(setName)} maxLength={30} counterFrom={20} editable={!readOnly} error={fieldMsg(error, 'name')} />
+        {props.isNew ? <Segmented options={KINDS} value={kind} onChange={touch(setKind)} testID="category-form-kind" /> : null}
+      </Card>
+
+      <Card>
+        <IconGrid label="Biểu tượng đại diện" value={icon} color={color} onChange={touch(setIcon)} disabled={readOnly} error={fieldMsg(error, 'icon')} />
+        <ColorPicker label="Màu sắc nhận diện" value={color} onChange={touch(setColor)} disabled={readOnly} error={fieldMsg(error, 'color')} />
+      </Card>
+
       {!props.isNew && !readOnly && !protectedCat ? <Button testID="category-archive" variant="danger" label="Lưu trữ hạng mục" onPress={() => setConfirm(true)} /> : null}
       <ConfirmDialog visible={confirm} title="Lưu trữ hạng mục?" body="Giao dịch cũ vẫn giữ nguyên. Hạng mục sẽ không còn trong danh sách chọn." confirmLabel="Lưu trữ" cancelLabel={t('common.cancel')} destructive onCancel={() => setConfirm(false)} onConfirm={archive} />
     </Screen>
@@ -204,34 +218,45 @@ export function TagManageScreen(props: { ui: TransactionUi }) {
   return (
     <Screen scroll={false}>
       <View style={{ padding: 16, flex: 1 }}>
-        <TextInput testID="tag-search" value={q} onChangeText={setQ} placeholder="Tìm thẻ" style={styles.search} />
+        <View style={styles.searchWrap}>
+          <Icon name="search" size={20} color={colors.muted} />
+          <TextInput testID="tag-search" value={q} onChangeText={setQ} placeholder="Tìm kiếm thẻ #..." placeholderTextColor={colors.outline} style={styles.searchInput} />
+        </View>
         <Async state={state} onRetry={reload} errorMessage="Không tải được thẻ.">
           {(tags) => {
             const list = tags.filter((g) => key === '' || normalizeNameKey(g.name).includes(key)).sort((a, b) => compareNamesVi(a.name, b.name));
-            if (tags.length === 0) return <EmptyState icon="sell" message="Chưa có thẻ nào. Bạn có thể thêm thẻ khi ghi giao dịch." />;
+            if (tags.length === 0) return <EmptyState icon="sell" message="Chưa có thẻ nào. Bạn có thể gắn thẻ ngay khi ghi giao dịch." />;
             return (
-              <View style={styles.list}>
-                {list.map((g) => (
-                  <ListRow
-                    key={g.id}
-                    testID={`tag-row-${g.id}`}
-                    title={`#${g.name}`}
-                    subtitle={`${g.usageCount} giao dịch`}
-                    right={
-                      <Pressable accessibilityRole="button" accessibilityLabel="Xem giao dịch" style={styles.filterBtn} onPress={() => router.push({ pathname: '/transactions', params: { filter: encodeURIComponent(JSON.stringify({ tagId: g.id })) } })}>
-                        <Icon name="filter-list" size={22} color={colors.primary} />
-                      </Pressable>
-                    }
-                    onPress={() => open(g)}
-                  />
-                ))}
-              </View>
+              <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
+                <View style={styles.list}>
+                  {list.map((g) => (
+                    <ListRow
+                      key={g.id}
+                      testID={`tag-row-${g.id}`}
+                      title={`#${g.name}`}
+                      subtitle={`${g.usageCount} giao dịch đã gắn`}
+                      left={<IconBadge icon="sell" color={colors.primary} size={38} />}
+                      right={
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Xem giao dịch"
+                          style={styles.filterBtn}
+                          onPress={() => router.push({ pathname: '/transactions', params: { filter: encodeURIComponent(JSON.stringify({ tagId: g.id })) } })}
+                        >
+                          <Icon name="open-in-new" size={18} color={colors.primaryStrong} />
+                        </Pressable>
+                      }
+                      onPress={() => open(g)}
+                    />
+                  ))}
+                </View>
+              </ScrollView>
             );
           }}
         </Async>
       </View>
       <BottomSheet visible={editing !== null} onClose={() => setEditing(null)}>
-        <TextField testID="tag-edit-name" label="Tên thẻ" value={name} onChangeText={setName} maxLength={20} counterFrom={0} error={error} />
+        <TextField testID="tag-edit-name" label="Đổi tên thẻ" value={name} onChangeText={setName} maxLength={20} counterFrom={0} error={error} />
         <View style={{ flexDirection: 'row', gap: 12 }}>
           <View style={{ flex: 1 }}><Button testID="tag-delete" variant="danger" label="Xóa thẻ" onPress={() => setConfirmDel(true)} /></View>
           <View style={{ flex: 1 }}><Button testID="tag-save" label={t('common.save')} onPress={save} /></View>
@@ -252,9 +277,29 @@ export function TagManageScreen(props: { ui: TransactionUi }) {
 }
 
 const styles = StyleSheet.create({
-  list: { borderRadius: sizes.radius, overflow: 'hidden' },
-  note: { fontSize: 13, color: colors.muted, marginBottom: 12 },
-  top: { color: colors.danger, backgroundColor: '#FDECEA', padding: 12, borderRadius: 8, marginBottom: 12, fontSize: 14 },
-  search: { minHeight: sizes.minTouch, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 12, fontSize: 16, backgroundColor: colors.surface, marginBottom: 12 },
-  filterBtn: { minWidth: sizes.minTouch, minHeight: sizes.minTouch, alignItems: 'center', justifyContent: 'center' },
+  list: {
+    borderRadius: sizes.radiusCard,
+    overflow: 'hidden',
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.surfaceContainerHigh,
+    ...shadow,
+  },
+  previewHead: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
+  previewTitle: { fontSize: 17, fontWeight: '700', color: colors.onSurface },
+  previewSub: { fontSize: 12, color: colors.muted, marginTop: 2 },
+  searchWrap: {
+    minHeight: sizes.minTouch,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: sizes.radius,
+    paddingHorizontal: 12,
+    backgroundColor: colors.surface,
+    marginBottom: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  searchInput: { flex: 1, fontSize: 15, color: colors.onSurface, minHeight: sizes.minTouch },
+  filterBtn: { minWidth: 40, minHeight: 40, borderRadius: 10, backgroundColor: colors.secondaryContainer, alignItems: 'center', justifyContent: 'center' },
 });

@@ -1,17 +1,17 @@
-import { Icon, type IconName } from '@/shared/Icon';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { t } from '@/core/i18n/vi';
 import { formatVnd } from '@/core/money';
 import type { AppError, IsoDate } from '@/core/types';
+import { WalletPicker } from '@/modules/wallets/ui';
 import { notifyDataChanged } from '@/shared/dataEvents';
 import { fieldMsg, topMsg } from '@/shared/errors';
 import { useLoad } from '@/shared/hooks';
-import { colors, sizes } from '@/shared/theme';
-import { Async, Button, DateField, EmptyState, MoneyInput, Screen, TextField, useDiscardGuard, useSnackbar } from '@/shared/ui';
-import { WalletPicker } from '@/modules/wallets/ui';
-import type { TransferDetail, TransactionUi } from '../types';
+import { Icon } from '@/shared/Icon';
+import { colors } from '@/shared/theme';
+import { Async, Banner, Button, Card, DateField, EmptyState, MoneyInput, Screen, TextField, useDiscardGuard, useSnackbar } from '@/shared/ui';
+import type { TransactionUi, TransferDetail } from '../types';
 import { loadRefData, type RefData } from './refData';
 
 /** SCR-33 (chuyển ví) và SCR-34 (sửa chuyển ví khi có `pairId`). */
@@ -37,7 +37,7 @@ export function TransferForm(props: { ui: TransactionUi; pairId?: string; fromWa
         }
         const active = ref.wallets.filter((w) => !w.archivedAt);
         if (!detail && active.length < 2) {
-          return <EmptyState message="Bạn cần ít nhất hai ví để chuyển tiền." actionLabel="Thêm ví" onAction={() => router.push('/wallets/edit/new')} />;
+          return <EmptyState icon="swap-horiz" message="Bạn cần ít nhất hai ví đang hoạt động để chuyển tiền." actionLabel="Thêm ví" onAction={() => router.push('/wallets/edit/new')} />;
         }
         return <Form ui={ui} pairId={props.pairId} detail={detail} ref_={ref} defaultFrom={props.fromWalletId ?? defaultFrom} />;
       }}
@@ -50,7 +50,7 @@ function Form(props: { ui: TransactionUi; pairId?: string; detail: TransferDetai
   const router = useRouter();
   const snackbar = useSnackbar();
   const editing = !!props.pairId;
-  const id = useRef(props.pairId ?? ui.newId()).current; // = transfer_pair_id, sinh một lần
+  const id = useRef(props.pairId ?? ui.newId()).current;
   const keep = detail ? [detail.fromWalletId, detail.toWalletId] : [];
   const selectable = ref_.wallets.filter((w) => !w.archivedAt || keep.includes(w.id));
   const active = ref_.wallets.filter((w) => !w.archivedAt);
@@ -71,7 +71,6 @@ function Form(props: { ui: TransactionUi; pairId?: string; detail: TransferDetai
     set(v);
   };
 
-  // Dải cảnh báo số dư nguồn âm (BR-F03-21): không chặn lưu; khi sửa không kể chính lần chuyển đang sửa.
   useEffect(() => {
     let alive = true;
     if (!from || !amount || amount <= 0) {
@@ -143,30 +142,58 @@ function Form(props: { ui: TransactionUi; pairId?: string; detail: TransferDetai
   return (
     <Screen footer={<Button testID="transfer-save" label={t('common.save')} onPress={save} disabled={busy} />}>
       {guard}
-      {topMsg(error) ? <Text style={styles.top}>{topMsg(error)}</Text> : null}
-      <Text style={styles.label}>Từ ví</Text>
-      <WalletPicker wallets={selectable} value={from} onChange={touch(setFrom)} balances={ref_.balances} testID="transfer-from" />
-      {fieldMsg(error, 'fromWalletId') ? <Text style={styles.err}>{fieldMsg(error, 'fromWalletId')}</Text> : null}
-      <Pressable testID="transfer-swap" accessibilityRole="button" accessibilityLabel="Đổi chỗ hai ví" onPress={swap} style={styles.swap}>
-        <Icon name="swap-vert" size={26} color={colors.primary} />
-      </Pressable>
-      <Text style={styles.label}>Đến ví</Text>
-      <WalletPicker wallets={selectable} value={to} onChange={touch(setTo)} balances={ref_.balances} testID="transfer-to" />
-      {fieldMsg(error, 'toWalletId') ? <Text style={styles.err}>{fieldMsg(error, 'toWalletId')}</Text> : null}
-      <View style={{ height: 12 }} />
-      <MoneyInput testID="transfer-amount" label="Số tiền" value={amount} onChange={touch(setAmount)} error={fieldMsg(error, 'amount')} />
-      {warn ? <Text style={styles.warn} testID="transfer-warning">{warn}</Text> : null}
-      <DateField testID="transfer-date" label="Ngày" value={date} today={ui.today() as IsoDate} onChange={touch(setDate)} error={fieldMsg(error, 'occurredOn')} />
-      <TextField testID="transfer-note" label="Ghi chú (không bắt buộc)" value={note} onChangeText={touch(setNote)} maxLength={200} counterFrom={150} error={fieldMsg(error, 'note')} />
+      {topMsg(error) ? <Banner tone="danger" text={topMsg(error)!} /> : null}
+
+      <MoneyInput
+        testID="transfer-amount"
+        label="Số tiền chuyển"
+        value={amount}
+        onChange={touch(setAmount)}
+        error={fieldMsg(error, 'amount')}
+        hero={{ color: colors.transfer }}
+      />
+
+      {warn ? <Banner tone="warning" text={warn} testID="transfer-warning" /> : null}
+
+      <Card>
+        <Text style={styles.label}>Từ ví nguồn</Text>
+        <WalletPicker wallets={selectable} value={from} onChange={touch(setFrom)} balances={ref_.balances} testID="transfer-from" />
+        {fieldMsg(error, 'fromWalletId') ? <Text style={styles.err}>{fieldMsg(error, 'fromWalletId')}</Text> : null}
+
+        <View style={styles.swapRow}>
+          <View style={styles.swapLine} />
+          <Pressable testID="transfer-swap" accessibilityRole="button" accessibilityLabel="Đổi chỗ hai ví" onPress={swap} style={styles.swapBtn}>
+            <Icon name="swap-vert" size={22} color={colors.transfer} />
+          </Pressable>
+          <View style={styles.swapLine} />
+        </View>
+
+        <Text style={styles.label}>Đến ví đích</Text>
+        <WalletPicker wallets={selectable} value={to} onChange={touch(setTo)} balances={ref_.balances} testID="transfer-to" />
+        {fieldMsg(error, 'toWalletId') ? <Text style={styles.err}>{fieldMsg(error, 'toWalletId')}</Text> : null}
+      </Card>
+
+      <Card>
+        <DateField testID="transfer-date" label="Ngày chuyển" value={date} today={ui.today() as IsoDate} onChange={touch(setDate)} error={fieldMsg(error, 'occurredOn')} />
+        <TextField testID="transfer-note" label="Ghi chú (không bắt buộc)" placeholder="Ví dụ: Rút tiền mặt ATM..." value={note} onChangeText={touch(setNote)} maxLength={200} counterFrom={150} error={fieldMsg(error, 'note')} />
+      </Card>
+
       {editing ? <Button testID="transfer-delete" variant="danger" label={t('common.delete')} onPress={remove} /> : null}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  label: { fontSize: sizes.body, color: colors.muted, marginBottom: 6 },
-  err: { color: colors.danger, fontSize: 13 },
-  swap: { alignSelf: 'center', minWidth: sizes.minTouch, minHeight: sizes.minTouch, alignItems: 'center', justifyContent: 'center' },
-  warn: { backgroundColor: '#FFF4D6', color: '#7A4B00', padding: 12, borderRadius: 8, marginBottom: 12, fontSize: 14 },
-  top: { color: colors.danger, backgroundColor: '#FDECEA', padding: 12, borderRadius: 8, marginBottom: 12, fontSize: 14 },
+  label: { fontSize: 13, fontWeight: '600', color: colors.muted, marginBottom: 6 },
+  err: { color: colors.danger, fontSize: 12, fontWeight: '500', marginTop: 4 },
+  swapRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 10 },
+  swapLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.surfaceContainerHigh },
+  swapBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: colors.tertiaryFixed,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });
