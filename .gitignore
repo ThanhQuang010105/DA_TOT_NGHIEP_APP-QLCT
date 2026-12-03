@@ -10,3 +10,6 @@ dist/
 *.sqlite
 Thumbs.db
 .DS_Store
+.agent/
+.claude/
+.agents/skills/skill-creator/
