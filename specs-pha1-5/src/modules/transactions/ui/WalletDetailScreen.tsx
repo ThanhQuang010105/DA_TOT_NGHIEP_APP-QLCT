@@ -1,17 +1,18 @@
 import { useRouter } from 'expo-router';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { formatVnd } from '@/core/money';
 import { t } from '@/core/i18n/vi';
+import { formatVnd } from '@/core/money';
 import { useLoad } from '@/shared/hooks';
-import { colors, sizes } from '@/shared/theme';
-import { Async, Button, EmptyState } from '@/shared/ui';
+import { walletTypeIcon } from '@/shared/icons';
+import { colors, shadow, sizes, tabular } from '@/shared/theme';
+import { Async, Button, EmptyState, IconBadge } from '@/shared/ui';
 import type { TransactionUi } from '../types';
 import { TransactionListScreen } from './TransactionListScreen';
 
 const TYPE_LABEL = { cash: 'wallet.type.cash', bank: 'wallet.type.bank', e_wallet: 'wallet.type.e_wallet' } as const;
 
-/** SCR-31: chi tiết ví (số dư, nút Sửa/Chuyển) + lịch sử giao dịch của ví (BR-F03-23). */
+/** SCR-31: chi tiết ví (thẻ thông tin ví + nút Sửa/Chuyển) + lịch sử giao dịch của ví (BR-F03-23). */
 export function WalletDetailScreen(props: { ui: TransactionUi; id: string }) {
   const { ui } = props;
   const router = useRouter();
@@ -34,15 +35,32 @@ export function WalletDetailScreen(props: { ui: TransactionUi; id: string }) {
             showFab={false}
             emptyAction={{ label: 'Thêm giao dịch', onPress: () => router.push('/transactions/new') }}
             header={
-              <View style={styles.header} testID="wallet-detail-header">
-                <Text style={styles.name}>{wallet.name}</Text>
-                <Text style={styles.type}>{t(TYPE_LABEL[wallet.type])}</Text>
-                <Text style={[styles.balance, bal < 0 && { color: colors.danger }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>{formatVnd(bal)}</Text>
+              <View style={styles.headerCard} testID="wallet-detail-header">
+                <View style={styles.topRow}>
+                  <IconBadge icon={walletTypeIcon(wallet.type)} color={wallet.color} size={46} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.name}>{wallet.name}</Text>
+                    <Text style={styles.type}>{t(TYPE_LABEL[wallet.type])}</Text>
+                  </View>
+                </View>
+                <Text style={styles.balanceLabel}>SỐ DƯ HIỆN TẠI</Text>
+                <Text
+                  style={[styles.balance, bal < 0 && { color: colors.danger }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                >
+                  {formatVnd(bal)}
+                </Text>
                 <Text style={styles.sub}>{`Số dư ban đầu: ${formatVnd(wallet.initialBalance)}`}</Text>
-                <View style={{ flexDirection: 'row', gap: 12, marginTop: 12 }}>
-                  <View style={{ flex: 1 }}><Button testID="wallet-detail-edit" variant="secondary" label={t('common.edit')} onPress={() => router.push(`/wallets/edit/${wallet.id}`)} /></View>
+                <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
+                  <View style={{ flex: 1 }}>
+                    <Button testID="wallet-detail-edit" variant="secondary" label={t('common.edit')} onPress={() => router.push(`/wallets/edit/${wallet.id}`)} />
+                  </View>
                   {!wallet.archivedAt ? (
-                    <View style={{ flex: 1 }}><Button testID="wallet-detail-transfer" label="Chuyển từ ví này" onPress={() => router.push(`/transfer/new?from=${wallet.id}`)} /></View>
+                    <View style={{ flex: 1.3 }}>
+                      <Button testID="wallet-detail-transfer" label="Chuyển từ ví này" onPress={() => router.push(`/transfer/new?from=${wallet.id}`)} />
+                    </View>
                   ) : null}
                 </View>
               </View>
@@ -55,9 +73,21 @@ export function WalletDetailScreen(props: { ui: TransactionUi; id: string }) {
 }
 
 const styles = StyleSheet.create({
-  header: { backgroundColor: colors.surface, padding: 16, marginBottom: 4 },
-  name: { fontSize: sizes.title, fontWeight: '700', color: colors.onSurface },
-  type: { fontSize: 13, color: colors.muted },
-  balance: { fontSize: sizes.amountLarge, fontWeight: '700', color: colors.onSurface, marginTop: 8 },
-  sub: { fontSize: 13, color: colors.muted },
+  headerCard: {
+    backgroundColor: colors.surface,
+    marginHorizontal: 16,
+    marginTop: 8,
+    marginBottom: 4,
+    padding: 18,
+    borderRadius: sizes.radiusCard,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.surfaceContainerHigh,
+    ...shadow,
+  },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
+  name: { fontSize: 19, fontWeight: '700', color: colors.onSurface },
+  type: { fontSize: 13, color: colors.muted, marginTop: 1 },
+  balanceLabel: { fontSize: 11, fontWeight: '700', letterSpacing: 0.8, color: colors.muted },
+  balance: { fontSize: 30, fontWeight: '800', color: colors.onSurface, marginTop: 4, ...tabular },
+  sub: { fontSize: 12, color: colors.muted, marginTop: 4, ...tabular },
 });

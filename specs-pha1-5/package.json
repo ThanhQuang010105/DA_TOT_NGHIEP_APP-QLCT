@@ -5,8 +5,10 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "check:boundaries": "tsx scripts/check-boundaries.ts",
+    "check:ui-tokens": "tsx scripts/check-ui-tokens.ts",
+    "sync:agents": "node scripts/sync-agent-config.mjs",
     "test": "node --import tsx --test \"src/**/*.test.ts\" \"scripts/**/*.test.ts\" \"tests/**/*.test.ts\"",
-    "check": "npm run typecheck && npm run check:boundaries && npm run test",
+    "check": "npm run typecheck && npm run check:boundaries && npm run check:ui-tokens && npm run test",
     "start": "expo start",
     "android": "expo start --android"
   },

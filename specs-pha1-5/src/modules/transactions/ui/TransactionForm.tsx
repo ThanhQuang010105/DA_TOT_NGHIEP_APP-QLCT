@@ -3,16 +3,16 @@ import React, { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { t } from '@/core/i18n/vi';
 import type { AppError, IsoDate } from '@/core/types';
+import { WalletPicker } from '@/modules/wallets/ui';
 import { notifyDataChanged } from '@/shared/dataEvents';
 import { fieldMsg, topMsg } from '@/shared/errors';
 import { useLoad } from '@/shared/hooks';
 import { colors } from '@/shared/theme';
-import { Async, Button, DateField, EmptyState, MoneyInput, Screen, Segmented, TextField, useDiscardGuard, useSnackbar } from '@/shared/ui';
-import { WalletPicker } from '@/modules/wallets/ui';
+import { Async, Banner, Button, Card, DateField, EmptyState, MoneyInput, Screen, Segmented, TextField, useDiscardGuard, useSnackbar } from '@/shared/ui';
 import type { Category, TransactionUi } from '../types';
 import { CategoryPicker } from './CategoryPicker';
-import { TagInput } from './TagInput';
 import { loadRefData } from './refData';
+import { TagInput } from './TagInput';
 
 type Kind = 'expense' | 'income';
 
@@ -72,7 +72,7 @@ function Form(props: { ui: TransactionUi; id?: string; initial: Initial; ref_: A
   const router = useRouter();
   const snackbar = useSnackbar();
   const editing = props.id !== undefined;
-  const newId = useRef(props.id ?? ui.newId()).current; // sinh một lần khi mở biểu mẫu (DEC-21)
+  const newId = useRef(props.id ?? ui.newId()).current;
   const [kind, setKind] = useState<Kind>(props.initial.kind);
   const [amount, setAmount] = useState<number | null>(props.initial.amount);
   const [categoryId, setCategoryId] = useState<string | null>(props.initial.categoryId);
@@ -90,9 +90,9 @@ function Form(props: { ui: TransactionUi; id?: string; initial: Initial; ref_: A
   };
 
   const activeWallets = ref_.wallets.filter((w) => !w.archivedAt || w.id === props.initial.walletId);
-  const categoriesOfKind: Category[] = ref_.categories.filter(
-    (c) => c.kind === kind && (!c.archivedAt || c.id === props.initial.categoryId),
-  ).sort((a, b) => a.sortOrder - b.sortOrder);
+  const categoriesOfKind: Category[] = ref_.categories
+    .filter((c) => c.kind === kind && (!c.archivedAt || c.id === props.initial.categoryId))
+    .sort((a, b) => a.sortOrder - b.sortOrder);
 
   const switchKind = async (k: Kind) => {
     if (editing || k === kind) return;
@@ -152,10 +152,13 @@ function Form(props: { ui: TransactionUi; id?: string; initial: Initial; ref_: A
   return (
     <Screen footer={<Button testID="transaction-save" label={t('common.save')} onPress={save} disabled={busy} />}>
       {guard}
-      {topMsg(error) ? <Text style={styles.top} testID="transaction-form-error">{topMsg(error)}</Text> : null}
+      {topMsg(error) ? <Banner tone="danger" text={topMsg(error)!} testID="transaction-form-error" /> : null}
       <Segmented
         testID="transaction-kind"
-        options={[{ value: 'expense', label: 'Chi' }, { value: 'income', label: 'Thu' }]}
+        options={[
+          { value: 'expense', label: 'Khoản chi' },
+          { value: 'income', label: 'Khoản thu' },
+        ]}
         value={kind}
         onChange={(k) => void switchKind(k)}
         disabled={editing}
@@ -166,21 +169,29 @@ function Form(props: { ui: TransactionUi; id?: string; initial: Initial; ref_: A
         value={amount}
         onChange={touch(setAmount)}
         error={fieldMsg(error, 'amount')}
-        hero={{ color: kind === 'expense' ? colors.error : colors.primaryStrong, sign: kind === 'expense' ? '−' : '+' }}
+        hero={{ color: kind === 'expense' ? colors.expense : colors.income, sign: kind === 'expense' ? '−' : '+' }}
       />
-      <Text style={styles.label}>Hạng mục</Text>
-      <CategoryPicker categories={categoriesOfKind} value={categoryId} onChange={touch(setCategoryId)} />
-      {fieldMsg(error, 'categoryId') ? <Text style={styles.err}>{fieldMsg(error, 'categoryId')}</Text> : null}
-      <View style={{ height: 12 }} />
-      <Text style={styles.label}>Ví</Text>
-      <WalletPicker wallets={activeWallets} value={walletId} onChange={touch(setWalletId)} balances={ref_.balances} />
-      {fieldMsg(error, 'walletId') ? <Text style={styles.err}>{fieldMsg(error, 'walletId')}</Text> : null}
-      <View style={{ height: 12 }} />
-      <DateField testID="transaction-date" label="Ngày" value={occurredOn} today={ui.today() as IsoDate} onChange={touch(setOccurredOn)} error={fieldMsg(error, 'occurredOn')} />
-      <TextField testID="transaction-note" label="Ghi chú (không bắt buộc)" value={note} onChangeText={touch(setNote)} maxLength={200} counterFrom={150} error={fieldMsg(error, 'note')} />
-      <TagInput tags={ui.tags} value={tagNames} onChange={touch(setTagNames)} error={fieldMsg(error, 'tagNames')} />
+
+      <Card>
+        <Text style={styles.label}>Hạng mục</Text>
+        <CategoryPicker categories={categoriesOfKind} value={categoryId} onChange={touch(setCategoryId)} />
+        {fieldMsg(error, 'categoryId') ? <Text style={styles.err}>{fieldMsg(error, 'categoryId')}</Text> : null}
+
+        <View style={styles.divider} />
+
+        <Text style={styles.label}>Nguồn ví</Text>
+        <WalletPicker wallets={activeWallets} value={walletId} onChange={touch(setWalletId)} balances={ref_.balances} />
+        {fieldMsg(error, 'walletId') ? <Text style={styles.err}>{fieldMsg(error, 'walletId')}</Text> : null}
+      </Card>
+
+      <Card>
+        <DateField testID="transaction-date" label="Ngày giao dịch" value={occurredOn} today={ui.today() as IsoDate} onChange={touch(setOccurredOn)} error={fieldMsg(error, 'occurredOn')} />
+        <TextField testID="transaction-note" label="Ghi chú (không bắt buộc)" placeholder="Ví dụ: Cà phê sáng, tiền điện..." value={note} onChangeText={touch(setNote)} maxLength={200} counterFrom={150} error={fieldMsg(error, 'note')} />
+        <TagInput tags={ui.tags} value={tagNames} onChange={touch(setTagNames)} error={fieldMsg(error, 'tagNames')} />
+      </Card>
+
       {editing ? (
-        <View style={{ marginTop: 16 }}>
+        <View style={{ marginTop: 4 }}>
           <Button testID="transaction-delete" variant="danger" label={t('common.delete')} onPress={remove} />
         </View>
       ) : null}
@@ -189,7 +200,7 @@ function Form(props: { ui: TransactionUi; id?: string; initial: Initial; ref_: A
 }
 
 const styles = StyleSheet.create({
-  label: { fontSize: 14, color: colors.muted, marginBottom: 6 },
-  err: { color: colors.danger, fontSize: 13 },
-  top: { color: colors.danger, backgroundColor: '#FDECEA', padding: 12, borderRadius: 8, marginBottom: 12, fontSize: 14 },
+  label: { fontSize: 13, fontWeight: '600', color: colors.muted, marginBottom: 8 },
+  err: { color: colors.danger, fontSize: 12, fontWeight: '500', marginTop: 4 },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.surfaceContainerHighest, marginVertical: 14 },
 });

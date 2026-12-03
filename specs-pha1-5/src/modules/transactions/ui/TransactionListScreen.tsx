@@ -1,4 +1,3 @@
-import { Icon, type IconName } from '@/shared/Icon';
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -7,29 +6,32 @@ import { t } from '@/core/i18n/vi';
 import { formatVnd } from '@/core/money';
 import type { IsoDate } from '@/core/types';
 import { subscribeDataChanged } from '@/shared/dataEvents';
-import { categoryIcon } from '@/shared/icons';
-import { colors, sizes } from '@/shared/theme';
-import { BottomSheet, Button, Chip, DateField, EmptyState, ErrorState, Fab, IconBadge, Skeleton, TabHeader } from '@/shared/ui';
 import type { LoadState } from '@/shared/hooks';
+import { Icon } from '@/shared/Icon';
+import { categoryIcon } from '@/shared/icons';
+import { colors, sizes, tabular } from '@/shared/theme';
+import { BottomSheet, Button, Chip, DateField, EmptyState, ErrorState, Fab, IconBadge, Skeleton, TabHeader } from '@/shared/ui';
 import { groupByDate } from '../logic/groupByDate';
 import type { ListKind, TagWithCount, TransactionCursor, TransactionFilter, TransactionListItem, TransactionUi } from '../types';
 import { CategoryPicker } from './CategoryPicker';
 import { loadRefData, type RefData } from './refData';
 
-type Row = { type: 'header'; key: string; label: string } | { type: 'item'; key: string; item: TransactionListItem };
+type Row =
+  | { type: 'header'; key: string; label: string; netDay: number }
+  | { type: 'item'; key: string; item: TransactionListItem; isFirst: boolean; isLast: boolean };
 
 const KIND_LABEL: Record<ListKind, string> = { expense: 'Chi', income: 'Thu', transfer: 'Chuyển ví' };
 
 /**
  * SCR-12 Danh sách giao dịch (cũng dùng làm lịch sử ví ở SCR-31 qua `header`/`perspectiveWalletId`).
- * Phân trang theo con trỏ, nhóm theo ngày, bộ lọc ở bảng trượt SCR-13.
+ * Giao diện nhóm ngày dạng Inset Card hiện đại, số tiền thẳng cột `tabular-nums`, bộ lọc ở `BottomSheet` SCR-13.
  */
 export function TransactionListScreen(props: {
   ui: TransactionUi;
   initialFilter?: TransactionFilter;
   header?: React.ReactNode;
   perspectiveWalletId?: string;
-  lockedFilter?: TransactionFilter; // điều kiện luôn áp dụng, không bỏ được (ví dụ ví đang xem)
+  lockedFilter?: TransactionFilter;
   showFilter?: boolean;
   showFab?: boolean;
   emptyAction?: { label: string; onPress: () => void };
@@ -84,9 +86,26 @@ export function TransactionListScreen(props: {
   if (state.status === 'ready') {
     for (const g of groupByDate(state.data.items, today)) {
       const label =
-        g.label.kind === 'today' ? `${t('common.today')}, ${formatDate(g.label.date)}` : g.label.kind === 'yesterday' ? `${t('common.yesterday')}, ${formatDate(g.label.date)}` : formatDate(g.label.date);
-      rows.push({ type: 'header', key: `h-${g.label.date}`, label });
-      g.items.forEach((item) => rows.push({ type: 'item', key: item.transaction.id, item }));
+        g.label.kind === 'today'
+          ? `${t('common.today')}, ${formatDate(g.label.date)}`
+          : g.label.kind === 'yesterday'
+            ? `${t('common.yesterday')}, ${formatDate(g.label.date)}`
+            : formatDate(g.label.date);
+      const netDay = g.items.reduce((acc, it) => {
+        if (it.transaction.kind === 'income') return acc + it.transaction.amount;
+        if (it.transaction.kind === 'expense') return acc - it.transaction.amount;
+        return acc;
+      }, 0);
+      rows.push({ type: 'header', key: `h-${g.label.date}`, label, netDay });
+      g.items.forEach((item, idx) =>
+        rows.push({
+          type: 'item',
+          key: item.transaction.id,
+          item,
+          isFirst: idx === 0,
+          isLast: idx === g.items.length - 1,
+        }),
+      );
     }
   }
 
@@ -95,35 +114,72 @@ export function TransactionListScreen(props: {
   const filtering = Object.keys(filter).length > 0;
 
   const renderItem = ({ item: row }: { item: Row }) => {
-    if (row.type === 'header') return <Text style={styles.groupHeader}>{row.label}</Text>;
+    if (row.type === 'header') {
+      return (
+        <View style={styles.groupHeaderRow}>
+          <Text style={styles.groupHeader}>{row.label}</Text>
+          {row.netDay !== 0 ? (
+            <Text style={[styles.groupNet, { color: row.netDay > 0 ? colors.income : colors.muted }]}>
+              {`${row.netDay > 0 ? '+' : ''}${formatVnd(row.netDay)}`}
+            </Text>
+          ) : null}
+        </View>
+      );
+    }
     const { transaction: tx, transferToWalletId, tagNames } = row.item;
     const isTransfer = tx.kind === 'transfer_out' || tx.kind === 'transfer_in';
     const cat = tx.categoryId ? catById.get(tx.categoryId) : undefined;
     const tags = tagNames.map((n) => `#${n}`).join(' ');
-    const sub = [tx.note, tags].filter(Boolean).join(' · ');
+    const cardShape = [
+      styles.row,
+      row.isFirst && styles.rowFirst,
+      row.isLast && styles.rowLast,
+      !row.isLast && styles.rowDivider,
+    ];
+
     if (isTransfer) {
-      // Một dòng cho cả cặp (DEC-38); dấu theo ví đang xem (DEC-42)
       const persp = props.perspectiveWalletId;
       const kind = persp ? (tx.walletId === persp ? 'transfer_out' : 'transfer_in') : null;
       return (
-        <Pressable testID={`tx-row-${tx.id}`} accessibilityRole="button" onPress={() => router.push(`/transfer/${tx.transferPairId}`)} style={styles.row}>
+        <Pressable
+          testID={`tx-row-${tx.id}`}
+          accessibilityRole="button"
+          onPress={() => router.push(`/transfer/${tx.transferPairId}`)}
+          style={({ pressed }) => [...cardShape, pressed && styles.rowPressed]}
+        >
           <IconBadge icon="swap-horiz" color={colors.transfer} />
           <View style={styles.rowBody}>
             <Text style={styles.rowTitle}>Chuyển ví</Text>
-            <Text style={styles.rowSub} numberOfLines={1}>{`${walletName(tx.walletId)} → ${walletName(transferToWalletId)}${tx.note ? ` · ${tx.note}` : ''}`}</Text>
+            <Text style={styles.rowSub} numberOfLines={1}>
+              {`${walletName(tx.walletId)} → ${walletName(transferToWalletId)}${tx.note ? ` · ${tx.note}` : ''}`}
+            </Text>
           </View>
-          <Text style={[styles.plain, { color: kind === 'transfer_out' ? colors.error : kind === 'transfer_in' ? colors.primaryStrong : colors.transfer }]}>{kind ? `${kind === 'transfer_out' ? '−' : '+'}${formatVnd(tx.amount)}` : formatVnd(tx.amount)}</Text>
+          <Text
+            style={[
+              styles.amount,
+              { color: kind === 'transfer_out' ? colors.expense : kind === 'transfer_in' ? colors.income : colors.transfer },
+            ]}
+          >
+            {kind ? `${kind === 'transfer_out' ? '−' : '+'}${formatVnd(tx.amount)}` : formatVnd(tx.amount)}
+          </Text>
         </Pressable>
       );
     }
     return (
-      <Pressable testID={`tx-row-${tx.id}`} accessibilityRole="button" onPress={() => router.push(`/transactions/${tx.id}`)} style={styles.row}>
-        <IconBadge icon={categoryIcon(cat?.icon ?? 'ellipsis')} color={tx.kind === 'income' ? colors.primaryStrong : cat?.color ?? colors.muted} />
+      <Pressable
+        testID={`tx-row-${tx.id}`}
+        accessibilityRole="button"
+        onPress={() => router.push(`/transactions/${tx.id}`)}
+        style={({ pressed }) => [...cardShape, pressed && styles.rowPressed]}
+      >
+        <IconBadge icon={categoryIcon(cat?.icon ?? 'ellipsis')} color={tx.kind === 'income' ? colors.income : cat?.color ?? colors.muted} />
         <View style={styles.rowBody}>
           <Text style={styles.rowTitle} numberOfLines={1}>{tx.note || cat?.name || ''}</Text>
-          <Text style={styles.rowSub} numberOfLines={1}>{[cat?.name, walletName(tx.walletId), tags].filter(Boolean).join(' • ')}</Text>
+          <Text style={styles.rowSub} numberOfLines={1}>{[cat?.name, walletName(tx.walletId), tags].filter(Boolean).join(' · ')}</Text>
         </View>
-        <Text style={[styles.plain, { color: tx.kind === 'income' ? colors.primaryStrong : colors.error }]} numberOfLines={1}>{`${tx.kind === 'income' ? '+' : '−'}${formatVnd(tx.amount)}`}</Text>
+        <Text style={[styles.amount, { color: tx.kind === 'income' ? colors.income : colors.expense }]} numberOfLines={1}>
+          {`${tx.kind === 'income' ? '+' : '−'}${formatVnd(tx.amount)}`}
+        </Text>
       </Pressable>
     );
   };
@@ -141,8 +197,15 @@ export function TransactionListScreen(props: {
         <TabHeader
           title="Giao dịch"
           right={
-            <Pressable testID="transaction-filter-open" accessibilityRole="button" accessibilityLabel="Bộ lọc" onPress={() => setSheet(true)} style={styles.filterBtn}>
-              <Icon name="filter-list" size={24} color={colors.onSurface} />
+            <Pressable
+              testID="transaction-filter-open"
+              accessibilityRole="button"
+              accessibilityLabel="Bộ lọc"
+              onPress={() => setSheet(true)}
+              style={[styles.filterBtn, filtering && styles.filterBtnActive]}
+            >
+              <Icon name="tune" size={20} color={filtering ? colors.primaryStrong : colors.onSurface} />
+              <Text style={[styles.filterBtnLabel, filtering && { color: colors.primaryStrong }]}>Lọc</Text>
               {filtering ? <View style={styles.dot} /> : null}
             </Pressable>
           }
@@ -150,10 +213,12 @@ export function TransactionListScreen(props: {
       ) : null}
       {chips.length > 0 ? (
         <View style={styles.chipRow}>
-          {chips.map((c) => (<Chip key={c.label} label={c.label} selected onPress={() => {}} onRemove={c.clear} />))}
+          {chips.map((c) => (
+            <Chip key={c.label} label={c.label} selected onPress={() => {}} onRemove={c.clear} />
+          ))}
         </View>
       ) : null}
-      {state.status === 'loading' ? <Skeleton lines={6} height={40} /> : null}
+      {state.status === 'loading' ? <Skeleton lines={6} height={44} /> : null}
       {state.status === 'error' ? <ErrorState message="Không tải được giao dịch." onRetry={() => void loadFirst(false)} /> : null}
       {state.status === 'ready' ? (
         <FlatList
@@ -165,25 +230,42 @@ export function TransactionListScreen(props: {
           ListHeaderComponent={<>{props.header}</>}
           ListEmptyComponent={
             filtering ? (
-              <EmptyState message="Không có giao dịch phù hợp" actionLabel="Xóa bộ lọc" onAction={() => setFilter({})} />
+              <EmptyState icon="search-off" message="Không có giao dịch phù hợp với bộ lọc." actionLabel="Xóa bộ lọc" onAction={() => setFilter({})} />
             ) : (
-              <EmptyState icon="receipt-long" message={props.perspectiveWalletId ? 'Ví này chưa có giao dịch.' : 'Chưa có giao dịch nào. Bấm + để ghi khoản đầu tiên'} actionLabel={props.emptyAction?.label} onAction={props.emptyAction?.onPress} />
+              <EmptyState
+                icon="receipt-long"
+                message={props.perspectiveWalletId ? 'Ví này chưa có giao dịch.' : 'Chưa có giao dịch nào. Bấm + để ghi khoản đầu tiên.'}
+                actionLabel={props.emptyAction?.label}
+                onAction={props.emptyAction?.onPress}
+              />
             )
           }
           ListFooterComponent={
             <>
               {moreError ? (
-                <Pressable onPress={() => void loadMore()} style={styles.footer}><Text style={styles.footerText}>Không tải thêm được. Chạm để thử lại</Text></Pressable>
+                <Pressable onPress={() => void loadMore()} style={styles.footer}>
+                  <Text style={styles.footerText}>Không tải thêm được. Chạm để thử lại</Text>
+                </Pressable>
               ) : moreBusy ? (
                 <Text style={styles.footerText}>Đang tải thêm…</Text>
               ) : null}
             </>
           }
-          contentContainerStyle={{ paddingBottom: 88 }}
+          contentContainerStyle={{ paddingBottom: 92 }}
         />
       ) : null}
       {props.showFab !== false ? <Fab onPress={() => router.push('/transactions/new')} /> : null}
-      <FilterSheet visible={sheet} onClose={() => setSheet(false)} ui={ui} ref_={ref} value={filter} onApply={(f) => { setFilter(f); setSheet(false); }} />
+      <FilterSheet
+        visible={sheet}
+        onClose={() => setSheet(false)}
+        ui={ui}
+        ref_={ref}
+        value={filter}
+        onApply={(f) => {
+          setFilter(f);
+          setSheet(false);
+        }}
+      />
     </View>
   );
 }
@@ -227,28 +309,28 @@ function FilterSheet(props: { visible: boolean; onClose: () => void; ui: Transac
 
   return (
     <BottomSheet visible={props.visible} onClose={props.onClose}>
-      <Text style={styles.sheetTitle}>Bộ lọc</Text>
-      <Text style={styles.sheetLabel}>Loại</Text>
-      <View style={styles.chipRow}>
+      <Text style={styles.sheetTitle}>Bộ lọc giao dịch</Text>
+      <Text style={styles.sheetLabel}>Loại giao dịch</Text>
+      <View style={styles.sheetChipRow}>
         {(['expense', 'income', 'transfer'] as ListKind[]).map((k) => (
           <Chip key={k} testID={`filter-kind-${k}`} label={KIND_LABEL[k]} selected={!!f.kinds?.includes(k)} onPress={() => toggleKind(k)} />
         ))}
       </View>
       <Text style={styles.sheetLabel}>Thời gian</Text>
-      <View style={styles.chipRow}>
+      <View style={styles.sheetChipRow}>
         <Chip label="Tất cả" selected={!custom && !f.from && !f.to} onPress={() => { setCustom(false); setF({ ...f, from: undefined, to: undefined }); }} />
         <Chip label="Tháng này" selected={!custom && f.from === thisMonth.from} onPress={() => { setCustom(false); setF({ ...f, ...thisMonth }); }} />
         <Chip label="Tháng trước" selected={!custom && f.from === prevMonth.from} onPress={() => { setCustom(false); setF({ ...f, ...prevMonth }); }} />
         <Chip label="Tùy chọn" selected={custom} onPress={() => setCustom(true)} />
       </View>
       {custom ? (
-        <View>
+        <View style={{ marginTop: 8 }}>
           <DateField label="Từ ngày" value={from} today={today} onChange={setFrom} quick={[]} />
           <DateField label="Đến ngày" value={to} today={today} onChange={setTo} quick={[]} error={rangeErr} />
         </View>
       ) : null}
       <Text style={styles.sheetLabel}>Ví</Text>
-      <View style={styles.chipRow}>
+      <View style={styles.sheetChipRow}>
         {(props.ref_?.wallets ?? []).map((w) => (
           <Chip key={w.id} label={w.archivedAt ? `${w.name} (đã lưu trữ)` : w.name} selected={f.walletId === w.id} onPress={() => setF({ ...f, walletId: f.walletId === w.id ? undefined : w.id })} />
         ))}
@@ -261,36 +343,95 @@ function FilterSheet(props: { visible: boolean; onClose: () => void; ui: Transac
             value={f.categoryId ?? null}
             onChange={(id) => setF({ ...f, categoryId: f.categoryId === id ? undefined : id })}
           />
-          <Text style={styles.sheetLabel}>Thẻ</Text>
-          <View style={styles.chipRow}>
-            {tags.map((g) => (<Chip key={g.id} label={`#${g.name}`} selected={f.tagId === g.id} onPress={() => setF({ ...f, tagId: f.tagId === g.id ? undefined : g.id })} />))}
-          </View>
+          {tags.length > 0 ? (
+            <>
+              <Text style={styles.sheetLabel}>Thẻ</Text>
+              <View style={styles.sheetChipRow}>
+                {tags.map((g) => (
+                  <Chip key={g.id} label={`#${g.name}`} selected={f.tagId === g.id} onPress={() => setF({ ...f, tagId: f.tagId === g.id ? undefined : g.id })} />
+                ))}
+              </View>
+            </>
+          ) : null}
         </>
       ) : null}
-      <View style={{ flexDirection: 'row', gap: 12, marginTop: 12 }}>
-        <View style={{ flex: 1 }}><Button testID="filter-clear" variant="secondary" label="Xóa bộ lọc" onPress={() => { setF({}); setCustom(false); props.onApply({}); }} /></View>
-        <View style={{ flex: 1 }}><Button testID="filter-apply" label="Áp dụng" onPress={apply} /></View>
+      <View style={{ flexDirection: 'row', gap: 12, marginTop: 16 }}>
+        <View style={{ flex: 1 }}>
+          <Button testID="filter-clear" variant="secondary" label="Xóa bộ lọc" onPress={() => { setF({}); setCustom(false); props.onApply({}); }} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button testID="filter-apply" label="Áp dụng" onPress={apply} />
+        </View>
       </View>
     </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 12 },
-  title: { fontSize: sizes.title, fontWeight: '700', color: colors.onSurface },
-  filterBtn: { minWidth: sizes.minTouch, minHeight: sizes.minTouch, alignItems: 'center', justifyContent: 'center' },
-  dot: { position: 'absolute', top: 10, right: 10, width: 10, height: 10, borderRadius: 5, backgroundColor: colors.danger },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingVertical: 4 },
-  groupHeader: { fontSize: 12, fontWeight: '700', letterSpacing: 0.5, color: colors.muted, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 6, backgroundColor: colors.background },
-  row: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: colors.surface, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.surfaceContainerHighest },
+  filterBtn: {
+    minHeight: 40,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  filterBtnActive: {
+    backgroundColor: colors.secondaryContainer,
+    borderColor: colors.primary,
+  },
+  filterBtnLabel: { fontSize: 13, fontWeight: '700', color: colors.onSurface },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingBottom: 8 },
+  sheetChipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 4 },
+  groupHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 6,
+  },
+  groupHeader: { fontSize: 12, fontWeight: '700', color: colors.muted, letterSpacing: 0.3 },
+  groupNet: { fontSize: 12, fontWeight: '700', ...tabular },
+  row: {
+    marginHorizontal: 16,
+    minHeight: 66,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    backgroundColor: colors.surface,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderRightWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.surfaceContainerHigh,
+  },
+  rowFirst: {
+    borderTopLeftRadius: sizes.radiusCard,
+    borderTopRightRadius: sizes.radiusCard,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  rowLast: {
+    borderBottomLeftRadius: sizes.radiusCard,
+    borderBottomRightRadius: sizes.radiusCard,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    marginBottom: 2,
+  },
+  rowDivider: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.surfaceContainerHighest,
+  },
+  rowPressed: { backgroundColor: colors.surfaceContainerLow },
   rowBody: { flex: 1 },
   rowTitle: { fontSize: 15, fontWeight: '600', color: colors.onSurface },
   rowSub: { fontSize: 12, color: colors.muted, marginTop: 2 },
-  rowWallet: { fontSize: 12, color: colors.muted },
-  plain: { fontSize: 14, fontWeight: '700', color: colors.onSurface },
+  amount: { fontSize: 14, fontWeight: '700', color: colors.onSurface, ...tabular },
   footer: { padding: 16 },
-  footerText: { textAlign: 'center', color: colors.muted, padding: 12 },
-  sheetTitle: { fontSize: 18, fontWeight: '700', color: colors.onSurface, marginBottom: 8 },
-  sheetLabel: { fontSize: 14, color: colors.muted, marginTop: 8 },
+  footerText: { textAlign: 'center', color: colors.muted, padding: 12, fontSize: 13 },
+  sheetTitle: { fontSize: 18, fontWeight: '700', color: colors.onSurface, marginBottom: 6 },
+  sheetLabel: { fontSize: 13, fontWeight: '600', color: colors.muted, marginTop: 10, marginBottom: 4 },
 });
-

@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Switch, Text, View } from 'react-native';
+import { t } from '@/core/i18n/vi';
 import { formatVnd } from '@/core/money';
 import type { AppError, WalletType } from '@/core/types';
 import { DEFAULT_WALLET_COLOR } from '@/core/wallet';
@@ -9,9 +10,8 @@ import { fieldMsg, topMsg } from '@/shared/errors';
 import { useLoad } from '@/shared/hooks';
 import { colors } from '@/shared/theme';
 import {
-  Async, Button, ColorPicker, ConfirmDialog, MoneyInput, Screen, Segmented, TextField, useDiscardGuard, useSnackbar,
+  Async, Banner, Button, Card, ColorPicker, ConfirmDialog, MoneyInput, Screen, Segmented, TextField, useDiscardGuard, useSnackbar,
 } from '@/shared/ui';
-import { t } from '@/core/i18n/vi';
 import type { Wallet, WalletService } from '../types';
 
 const TYPES: { value: WalletType; label: string }[] = [
@@ -55,7 +55,7 @@ function Missing() {
   useEffect(() => {
     router.back();
   }, [router]);
-  return <Text style={{ padding: 16 }}>{t('error.WALLET_NOT_FOUND')}</Text>;
+  return <Text style={{ padding: 16, color: colors.muted }}>{t('error.WALLET_NOT_FOUND')}</Text>;
 }
 
 function Form(props: {
@@ -71,7 +71,7 @@ function Form(props: {
   const snackbar = useSnackbar();
   const w = props.wallet;
   const readOnly = !!w?.archivedAt;
-  const id = useRef(w?.id ?? props.newId()).current; // id sinh một lần khi mở biểu mẫu (chống lưu hai lần)
+  const id = useRef(w?.id ?? props.newId()).current;
   const [name, setName] = useState(w?.name ?? '');
   const [type, setType] = useState<WalletType>(w?.type ?? 'cash');
   const [balance, setBalance] = useState<number | null>(w ? w.initialBalance : 0);
@@ -137,32 +137,53 @@ function Form(props: {
   return (
     <Screen
       footer={
-        readOnly ? <Button testID="wallet-restore" label="Khôi phục" onPress={restore} /> : <Button testID="wallet-save" label={t('common.save')} onPress={save} disabled={busy} />
+        readOnly ? (
+          <Button testID="wallet-restore" label="Khôi phục ví" onPress={restore} />
+        ) : (
+          <Button testID="wallet-save" label={t('common.save')} onPress={save} disabled={busy} />
+        )
       }
     >
       {guard}
-      {topMsg(error) ? <Text style={styles.top} testID="wallet-form-error">{topMsg(error)}</Text> : null}
-      {readOnly ? <Text style={styles.note}>Ví đã lưu trữ. Hãy khôi phục ví trước khi sửa.</Text> : null}
-      <TextField testID="wallet-name" label="Tên ví" value={name} onChangeText={touch(setName)} maxLength={40} counterFrom={0} editable={!readOnly} error={fieldMsg(error, 'name')} />
-      <Text style={styles.label}>Loại ví</Text>
-      <Segmented options={TYPES} value={type} onChange={touch(setType)} disabled={readOnly} testID="wallet-type" />
-      {fieldMsg(error, 'type') ? <Text style={styles.err}>{fieldMsg(error, 'type')}</Text> : null}
-      <MoneyInput testID="wallet-balance" label="Số dư ban đầu" value={balance} onChange={touch(setBalance)} error={fieldMsg(error, 'initialBalance')} />
-      {!props.isNew ? <Text style={styles.note}>Đổi số này sẽ đổi số dư hiện tại tương ứng.</Text> : null}
-      <ColorPicker label="Màu" value={color} onChange={touch(setColor)} disabled={readOnly} error={fieldMsg(error, 'color')} />
-      {!readOnly && !props.isDefault ? (
-        <View style={styles.switchRow}>
-          <Text style={styles.label}>Đặt làm ví mặc định</Text>
-          <Switch testID="wallet-default" value={asDefault} onValueChange={touch(setAsDefault)} />
-        </View>
-      ) : null}
+      {topMsg(error) ? <Banner tone="danger" text={topMsg(error)!} testID="wallet-form-error" /> : null}
+      {readOnly ? <Banner tone="warning" text="Ví đã lưu trữ. Hãy khôi phục ví trước khi chỉnh sửa thông tin." /> : null}
+
+      <Card>
+        <TextField testID="wallet-name" label="Tên ví" value={name} onChangeText={touch(setName)} maxLength={40} counterFrom={25} editable={!readOnly} error={fieldMsg(error, 'name')} />
+        <Text style={styles.label}>Loại ví</Text>
+        <Segmented options={TYPES} value={type} onChange={touch(setType)} disabled={readOnly} testID="wallet-type" />
+        {fieldMsg(error, 'type') ? <Text style={styles.err}>{fieldMsg(error, 'type')}</Text> : null}
+
+        <MoneyInput testID="wallet-balance" label="Số dư ban đầu" value={balance} onChange={touch(setBalance)} error={fieldMsg(error, 'initialBalance')} />
+        {!props.isNew ? <Text style={styles.note}>Thay đổi số dư ban đầu sẽ cập nhật số dư hiện tại tương ứng.</Text> : null}
+
+        <ColorPicker label="Màu nhận diện" value={color} onChange={touch(setColor)} disabled={readOnly} error={fieldMsg(error, 'color')} />
+
+        {!readOnly && !props.isDefault ? (
+          <View style={styles.switchRow}>
+            <View style={{ flex: 1, paddingRight: 12 }}>
+              <Text style={styles.switchTitle}>Đặt làm ví mặc định</Text>
+              <Text style={styles.switchSub}>Tự động chọn sẵn khi ghi giao dịch mới</Text>
+            </View>
+            <Switch
+              testID="wallet-default"
+              value={asDefault}
+              trackColor={{ false: colors.surfaceContainerHigh, true: colors.onPrimaryContainer }}
+              thumbColor={asDefault ? colors.primary : colors.surface}
+              onValueChange={touch(setAsDefault)}
+            />
+          </View>
+        ) : null}
+      </Card>
+
       {!props.isNew && !readOnly && props.activeCount > 1 ? (
-        <Button testID="wallet-archive" variant="danger" label="Lưu trữ ví" onPress={confirmArchive} />
+        <Button testID="wallet-archive" variant="danger" label="Lưu trữ ví này" onPress={confirmArchive} />
       ) : null}
+
       <ConfirmDialog
         visible={archiveBal !== null}
         title="Lưu trữ ví?"
-        body={`Ví này còn số dư ${formatVnd(archiveBal ?? 0)}. Sau khi lưu trữ, số dư không còn tính vào tổng.`}
+        body={`Ví này còn số dư ${formatVnd(archiveBal ?? 0)}. Sau khi lưu trữ, số dư không còn tính vào tổng tài sản.`}
         confirmLabel="Lưu trữ"
         cancelLabel={t('common.cancel')}
         destructive
@@ -174,9 +195,18 @@ function Form(props: {
 }
 
 const styles = StyleSheet.create({
-  label: { fontSize: 14, color: colors.muted, marginBottom: 6 },
-  note: { fontSize: 13, color: colors.muted, marginBottom: 12 },
-  err: { color: colors.danger, fontSize: 13, marginBottom: 8 },
-  top: { color: colors.danger, backgroundColor: '#FDECEA', padding: 12, borderRadius: 8, marginBottom: 12, fontSize: 14 },
-  switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, minHeight: 48 },
+  label: { fontSize: 13, fontWeight: '600', color: colors.muted, marginBottom: 6 },
+  note: { fontSize: 12, color: colors.muted, marginTop: -6, marginBottom: 14 },
+  err: { color: colors.danger, fontSize: 12, fontWeight: '500', marginBottom: 8 },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.surfaceContainerHighest,
+    minHeight: 52,
+  },
+  switchTitle: { fontSize: 15, fontWeight: '600', color: colors.onSurface },
+  switchSub: { fontSize: 12, color: colors.muted, marginTop: 2 },
 });

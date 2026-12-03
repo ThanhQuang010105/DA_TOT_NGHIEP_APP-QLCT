@@ -10,8 +10,9 @@ import {
 } from 'react-native';
 import { useServices } from '@/config/ServicesContext';
 import { notifyDataChanged } from '@/shared/dataEvents';
+import { Icon } from '@/shared/Icon';
 import { colors, sizes } from '@/shared/theme';
-import { Button, Card, IconBadge, Screen, Segmented, useSnackbar } from '@/shared/ui';
+import { Banner, Button, Card, Screen, Segmented, useSnackbar } from '@/shared/ui';
 
 type AuthMode = 'login' | 'signup';
 
@@ -116,10 +117,12 @@ export default function AuthGateRoute() {
       <Stack.Screen options={{ headerShown: false, gestureEnabled: false }} />
 
       <View style={styles.hero}>
-        <IconBadge icon="account-balance-wallet" color={colors.primaryStrong} size={64} />
-        <Text style={styles.title}>Quản lý chi tiêu</Text>
+        <View style={styles.emblem}>
+          <Icon name="account-balance-wallet" size={32} color={colors.onPrimary} />
+        </View>
+        <Text style={styles.title}>Sổ Thu Chi Thông Minh</Text>
         <Text style={styles.subtitle}>
-          Đăng nhập để đồng bộ và bảo vệ dữ liệu tài chính cá nhân của bạn trên mọi thiết bị.
+          Ghi chép chuẩn từng đồng, kiểm soát ngân sách và đồng bộ an toàn trên mọi thiết bị.
         </Text>
       </View>
 
@@ -128,7 +131,7 @@ export default function AuthGateRoute() {
           testID="auth-gate-mode"
           options={[
             { value: 'login', label: 'Đăng nhập' },
-            { value: 'signup', label: 'Đăng ký' },
+            { value: 'signup', label: 'Tạo tài khoản' },
           ]}
           value={mode}
           onChange={(next) => {
@@ -139,17 +142,8 @@ export default function AuthGateRoute() {
           disabled={busy !== null}
         />
 
-        {bannerError ? (
-          <View style={styles.errorBox} testID="auth-gate-error">
-            <Text style={styles.errorBoxText}>{bannerError}</Text>
-          </View>
-        ) : null}
-
-        {bannerInfo ? (
-          <View style={styles.infoBox} testID="auth-gate-info">
-            <Text style={styles.infoBoxText}>{bannerInfo}</Text>
-          </View>
-        ) : null}
+        {bannerError ? <Banner tone="danger" text={bannerError} testID="auth-gate-error" /> : null}
+        {bannerInfo ? <Banner tone="info" text={bannerInfo} testID="auth-gate-info" /> : null}
 
         <View style={styles.field}>
           <Text style={styles.label}>Email</Text>
@@ -221,7 +215,7 @@ export default function AuthGateRoute() {
                 : 'Đang đăng ký...'
               : mode === 'login'
                 ? 'Đăng nhập'
-                : 'Đăng ký'
+                : 'Đăng ký tài khoản'
           }
           onPress={() => void handleSubmit()}
           disabled={busy !== null}
@@ -230,7 +224,7 @@ export default function AuthGateRoute() {
 
         <View style={styles.dividerRow}>
           <View style={styles.dividerLine} />
-          <Text style={styles.dividerText}>hoặc</Text>
+          <Text style={styles.dividerText}>hoặc tiếp tục với</Text>
           <View style={styles.dividerLine} />
         </View>
 
@@ -250,7 +244,7 @@ export default function AuthGateRoute() {
         ) : null}
 
         <Text style={styles.oauthHint}>
-          Đăng nhập Google mở trình duyệt và quay lại qua liên kết chitieu://auth/callback.
+          Bảo mật cô lập theo tài khoản (RLS) · Hoạt động mượt mà ngay cả khi ngoại tuyến.
         </Text>
       </Card>
     </Screen>
@@ -260,32 +254,46 @@ export default function AuthGateRoute() {
 const styles = StyleSheet.create({
   hero: {
     alignItems: 'center',
-    paddingTop: 28,
-    paddingBottom: 20,
+    paddingTop: 32,
+    paddingBottom: 22,
     gap: 10,
   },
-  title: { fontSize: 24, fontWeight: '700', color: colors.onSurface },
+  emblem: {
+    width: 64,
+    height: 64,
+    borderRadius: 20,
+    backgroundColor: colors.primaryHero,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+    shadowColor: colors.primaryStrong,
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
+  },
+  title: { fontSize: 24, fontWeight: '800', color: colors.onSurface, letterSpacing: -0.4 },
   subtitle: {
     fontSize: 14,
     color: colors.muted,
     textAlign: 'center',
     lineHeight: 20,
-    paddingHorizontal: 12,
+    paddingHorizontal: 16,
   },
-  field: { gap: 6, marginBottom: 12 },
-  label: { fontSize: 14, fontWeight: '600', color: colors.muted },
+  field: { gap: 6, marginBottom: 14 },
+  label: { fontSize: 13, fontWeight: '600', color: colors.muted },
   input: {
-    minHeight: sizes.minTouch + 4,
+    minHeight: sizes.minTouch + 2,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: sizes.radius,
     paddingHorizontal: 14,
-    fontSize: 16,
+    fontSize: 15,
     backgroundColor: colors.surface,
     color: colors.onSurface,
   },
   passwordWrap: {
-    minHeight: sizes.minTouch + 4,
+    minHeight: sizes.minTouch + 2,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: sizes.radius,
@@ -295,9 +303,9 @@ const styles = StyleSheet.create({
   },
   passwordInput: {
     flex: 1,
-    minHeight: sizes.minTouch + 2,
+    minHeight: sizes.minTouch,
     paddingHorizontal: 14,
-    fontSize: 16,
+    fontSize: 15,
     color: colors.onSurface,
   },
   togglePass: {
@@ -305,23 +313,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     justifyContent: 'center',
   },
-  togglePassText: { fontSize: 13, fontWeight: '600', color: colors.primaryStrong },
+  togglePassText: { fontSize: 13, fontWeight: '700', color: colors.primaryStrong },
   inputError: { borderColor: colors.error },
-  fieldError: { fontSize: 13, color: colors.error },
-  errorBox: {
-    backgroundColor: colors.errorContainer,
-    borderRadius: sizes.radius,
-    padding: 12,
-    marginBottom: 12,
-  },
-  errorBoxText: { fontSize: 13, color: colors.onErrorContainer, lineHeight: 19 },
-  infoBox: {
-    backgroundColor: colors.secondaryContainer,
-    borderRadius: sizes.radius,
-    padding: 12,
-    marginBottom: 12,
-  },
-  infoBoxText: { fontSize: 13, color: colors.primaryStrong, lineHeight: 19 },
+  fieldError: { fontSize: 12, fontWeight: '500', color: colors.error },
   dividerRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -329,7 +323,7 @@ const styles = StyleSheet.create({
     marginVertical: 14,
   },
   dividerLine: { flex: 1, height: 1, backgroundColor: colors.surfaceContainerHighest },
-  dividerText: { fontSize: 13, color: colors.muted },
+  dividerText: { fontSize: 12, fontWeight: '500', color: colors.muted },
   busyRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -338,5 +332,5 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   busyText: { fontSize: 13, color: colors.muted },
-  oauthHint: { fontSize: 12, color: colors.muted, lineHeight: 18, marginTop: 10 },
+  oauthHint: { fontSize: 12, color: colors.muted, textAlign: 'center', lineHeight: 18, marginTop: 12 },
 });

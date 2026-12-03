@@ -4,3 +4,6 @@ dist/
 *.log
 .env
 .env*.local
+.agent/
+.claude/
+.agents/skills/skill-creator/

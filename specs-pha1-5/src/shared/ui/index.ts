@@ -5,6 +5,6 @@ export { AmountText, Chip, DateField, MoneyInput, ProgressBar, SectionHeader } f
 export { StartupErrorScreen } from './StartupErrorScreen';
 export { Fab } from './Fab';
 export { PlaceholderScreen } from './PlaceholderScreen';
-export { Async, Button, Card, IconBadge, ListRow, Screen, Segmented, TextField, useDiscardGuard } from './basic';
+export { Async, Banner, Button, Card, IconBadge, ListRow, Screen, Segmented, TextField, useDiscardGuard } from './basic';
 export { ColorPicker, IconGrid } from './pickers';
 export { TabHeader } from './TabHeader';

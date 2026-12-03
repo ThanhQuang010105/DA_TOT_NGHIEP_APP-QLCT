@@ -4,24 +4,33 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, space } from '../theme';
 
 /**
- * Tiêu đề của màn hình tab theo GUI.md: dòng nhỏ tên ứng dụng phía trên, tiêu đề đậm bên dưới,
- * chừa chỗ cho thanh trạng thái (các tab không dùng header của điều hướng).
+ * Tiêu đề chuẩn của màn hình Tab: gọn, sắc nét, không lặp nhãn thừa.
+ * Hỗ trợ `subtitle` tùy chọn (ví dụ lời chào/kỳ hiện tại) và khe công cụ bên phải `right`.
  */
-export function TabHeader(props: { title: string; right?: React.ReactNode }) {
+export function TabHeader(props: { title: string; subtitle?: string; right?: React.ReactNode }) {
   const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.root, { paddingTop: insets.top + 8 }]} testID="tab-header">
-      <View style={{ flex: 1 }}>
-        <Text style={styles.app}>Quản lý chi tiêu</Text>
-        <Text style={styles.title} accessibilityRole="header">{props.title}</Text>
+    <View style={[styles.root, { paddingTop: insets.top + 10 }]} testID="tab-header">
+      <View style={styles.left}>
+        {props.subtitle ? <Text style={styles.subtitle} numberOfLines={1}>{props.subtitle}</Text> : null}
+        <Text style={styles.title} accessibilityRole="header" numberOfLines={1}>{props.title}</Text>
       </View>
-      {props.right}
+      {props.right ? <View style={styles.right}>{props.right}</View> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingBottom: 8, backgroundColor: colors.background },
-  app: { fontSize: 12, fontWeight: '500', color: colors.muted },
-  title: { fontSize: 20, fontWeight: '700', color: colors.onSurface, letterSpacing: -0.2 },
+  root: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: space.md,
+    paddingBottom: 10,
+    backgroundColor: colors.background,
+    gap: 12,
+  },
+  left: { flex: 1 },
+  subtitle: { fontSize: 12, fontWeight: '600', color: colors.muted, marginBottom: 2 },
+  title: { fontSize: 24, fontWeight: '800', color: colors.onSurface, letterSpacing: -0.4 },
+  right: { flexDirection: 'row', alignItems: 'center', gap: 8 },
 });
