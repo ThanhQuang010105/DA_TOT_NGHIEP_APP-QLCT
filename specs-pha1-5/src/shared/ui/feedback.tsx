@@ -1,15 +1,16 @@
 // Phản hồi và trạng thái chung: EmptyState, ErrorState, Skeleton, Snackbar, ConfirmDialog, BottomSheet (10 §5.3, §5.4, §8).
-import { Icon, type IconName } from '../Icon';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { t } from '@/core/i18n/vi';
+import { Icon, type IconName } from '../Icon';
 import { colors, shadow, sizes } from '../theme';
-
 
 export function EmptyState(props: { icon?: IconName; message: string; actionLabel?: string; onAction?: () => void; testID?: string }) {
   return (
     <View style={styles.center} testID={props.testID ?? 'empty-state-root'}>
-      <View style={styles.emptyIcon}><Icon name={props.icon ?? 'inbox'} size={36} color={colors.primaryStrong} /></View>
+      <View style={styles.emptyIcon}>
+        <Icon name={props.icon ?? 'inbox'} size={32} color={colors.primaryStrong} />
+      </View>
       <Text style={styles.message}>{props.message}</Text>
       {props.actionLabel && props.onAction ? (
         <Pressable accessibilityRole="button" onPress={props.onAction} style={styles.button} testID="empty-state-action">
@@ -23,7 +24,9 @@ export function EmptyState(props: { icon?: IconName; message: string; actionLabe
 export function ErrorState(props: { message: string; onRetry: () => void; testID?: string }) {
   return (
     <View style={styles.center} testID={props.testID ?? 'error-state-root'}>
-      <View style={[styles.emptyIcon, { backgroundColor: colors.errorContainer }]}><Icon name="error-outline" size={36} color={colors.error} /></View>
+      <View style={[styles.emptyIcon, { backgroundColor: colors.errorContainer }]}>
+        <Icon name="error-outline" size={32} color={colors.error} />
+      </View>
       <Text style={styles.message}>{props.message}</Text>
       <Pressable accessibilityRole="button" onPress={props.onRetry} style={styles.button} testID="error-state-retry">
         <Text style={styles.buttonText}>{t('common.retry')}</Text>
@@ -34,22 +37,31 @@ export function ErrorState(props: { message: string; onRetry: () => void; testID
 
 /** Khung chờ; nhịp nhấp nháy 1 giây/chu kỳ (< 1,2 giây theo 10 §8). */
 export function Skeleton(props: { lines?: number; height?: number; testID?: string }) {
-  const opacity = useRef(new Animated.Value(0.5)).current;
+  const opacity = useRef(new Animated.Value(0.45)).current;
   useEffect(() => {
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(opacity, { toValue: 1, duration: 500, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 0.5, duration: 500, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 0.9, duration: 500, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 0.45, duration: 500, useNativeDriver: true }),
       ]),
     );
     loop.start();
     return () => loop.stop();
   }, [opacity]);
-  const { lines = 3, height = 16 } = props;
+  const { lines = 3, height = 18 } = props;
   return (
-    <View testID={props.testID ?? 'skeleton-root'} style={{ gap: 8, padding: sizes.gap }}>
+    <View testID={props.testID ?? 'skeleton-root'} style={{ gap: 10, padding: sizes.gap }}>
       {Array.from({ length: lines }, (_, i) => (
-        <Animated.View key={i} style={{ height, borderRadius: 6, backgroundColor: colors.border, opacity, width: i === lines - 1 ? '60%' : '100%' }} />
+        <Animated.View
+          key={i}
+          style={{
+            height,
+            borderRadius: 8,
+            backgroundColor: colors.surfaceContainerHigh,
+            opacity,
+            width: i === lines - 1 ? '62%' : '100%',
+          }}
+        />
       ))}
     </View>
   );
@@ -86,15 +98,15 @@ export function SnackbarProvider({ children }: { children: React.ReactNode }) {
     timer.current = null;
     setCurrent(null);
   }, []);
-  const show = useCallback(
-    (o: SnackbarOptions) => {
-      if (timer.current) clearTimeout(timer.current);
-      const key = ++counter.current;
-      setCurrent({ ...o, key });
-      timer.current = setTimeout(() => setCurrent((c) => (c && c.key === key ? null : c)), o.durationMs ?? (o.actionLabel ? 5000 : 3000));
-    },
-    [],
-  );
+  const show = useCallback((o: SnackbarOptions) => {
+    if (timer.current) clearTimeout(timer.current);
+    const key = ++counter.current;
+    setCurrent({ ...o, key });
+    timer.current = setTimeout(
+      () => setCurrent((c) => (c && c.key === key ? null : c)),
+      o.durationMs ?? (o.actionLabel ? 5000 : 3000),
+    );
+  }, []);
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current);
   }, []);
@@ -142,12 +154,16 @@ export function ConfirmDialog(props: {
           <Text style={styles.dialogTitle}>{props.title}</Text>
           <Text style={styles.dialogBody}>{props.body}</Text>
           <View style={styles.dialogButtons}>
-            {/* Nút huỷ ở bên trái (10 §8) */}
             <Pressable accessibilityRole="button" onPress={props.onCancel} style={styles.dialogButton} testID="confirm-dialog-cancel">
               <Text style={styles.dialogCancel}>{props.cancelLabel}</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" onPress={props.onConfirm} style={styles.dialogButton} testID="confirm-dialog-confirm">
-              <Text style={[styles.dialogConfirm, props.destructive && { color: colors.danger }]}>{props.confirmLabel}</Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={props.onConfirm}
+              style={[styles.dialogConfirmBtn, props.destructive && styles.dialogConfirmDanger]}
+              testID="confirm-dialog-confirm"
+            >
+              <Text style={[styles.dialogConfirm, props.destructive && { color: colors.onErrorContainer }]}>{props.confirmLabel}</Text>
             </Pressable>
           </View>
         </View>
@@ -174,26 +190,60 @@ export function BottomSheet(props: { visible: boolean; onClose: () => void; lock
 }
 
 const styles = StyleSheet.create({
-  center: { alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12, flex: 1 },
-  emptyIcon: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.primaryFixed, alignItems: 'center', justifyContent: 'center' },
-  message: { fontSize: sizes.body + 1, color: colors.muted, textAlign: 'center', lineHeight: 22 },
-  button: { minHeight: sizes.minTouch, minWidth: sizes.minTouch, paddingHorizontal: 24, justifyContent: 'center', borderRadius: sizes.radius, backgroundColor: colors.primary },
-  buttonText: { color: colors.onPrimary, fontSize: sizes.body + 1, fontWeight: '700' },
+  center: { alignItems: 'center', justifyContent: 'center', padding: 28, gap: 12, flex: 1 },
+  emptyIcon: { width: 68, height: 68, borderRadius: 22, backgroundColor: colors.primaryFixed, alignItems: 'center', justifyContent: 'center' },
+  message: { fontSize: 14, color: colors.muted, textAlign: 'center', lineHeight: 21, maxWidth: 280 },
+  button: { minHeight: 44, paddingHorizontal: 20, justifyContent: 'center', borderRadius: 12, backgroundColor: colors.primary, marginTop: 4 },
+  buttonText: { color: colors.onPrimary, fontSize: 14, fontWeight: '700' },
   snackbar: {
-    position: 'absolute', left: 16, right: 16, bottom: 16, minHeight: sizes.minTouch, borderRadius: sizes.radius, backgroundColor: colors.inverseSurface,
-    flexDirection: 'row', alignItems: 'center', paddingLeft: 16, ...shadow, elevation: 6,
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    bottom: 20,
+    minHeight: sizes.minTouch,
+    borderRadius: 14,
+    backgroundColor: colors.inverseSurface,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: 16,
+    ...shadow,
+    shadowOpacity: 0.2,
+    elevation: 6,
   },
-  snackbarText: { flex: 1, color: colors.inverseOnSurface, fontSize: sizes.body, paddingVertical: 12 },
-  snackbarAction: { minHeight: sizes.minTouch, minWidth: sizes.minTouch, paddingHorizontal: 16, justifyContent: 'center' },
-  snackbarActionText: { color: colors.primaryFixed, fontWeight: '700', fontSize: sizes.body },
+  snackbarText: { flex: 1, color: colors.inverseOnSurface, fontSize: 14, fontWeight: '500', paddingVertical: 12 },
+  snackbarAction: { minHeight: sizes.minTouch, paddingHorizontal: 16, justifyContent: 'center' },
+  snackbarActionText: { color: colors.onPrimaryContainer, fontWeight: '700', fontSize: 14 },
   backdrop: { flex: 1, backgroundColor: colors.overlay, justifyContent: 'flex-end' },
-  dialog: { padding: 24, borderRadius: 24, backgroundColor: colors.surface, alignSelf: 'center', alignItems: 'stretch', width: '88%', marginBottom: 'auto', marginTop: 'auto' },
-  dialogTitle: { fontSize: 20, fontWeight: '700', color: colors.onSurface, marginBottom: 8 },
-  dialogBody: { fontSize: sizes.body + 1, color: colors.muted, marginBottom: 20, lineHeight: 22 },
+  dialog: {
+    padding: 24,
+    borderRadius: 22,
+    backgroundColor: colors.surface,
+    alignSelf: 'center',
+    alignItems: 'stretch',
+    width: '88%',
+    maxWidth: 400,
+    marginBottom: 'auto',
+    marginTop: 'auto',
+    ...shadow,
+    shadowOpacity: 0.16,
+    elevation: 8,
+  },
+  dialogTitle: { fontSize: 19, fontWeight: '700', color: colors.onSurface, marginBottom: 8 },
+  dialogBody: { fontSize: 14, color: colors.muted, marginBottom: 20, lineHeight: 21 },
   dialogButtons: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
-  dialogButton: { minHeight: sizes.minTouch, minWidth: sizes.minTouch, paddingHorizontal: 16, justifyContent: 'center' },
-  dialogCancel: { color: colors.muted, fontSize: sizes.body + 1, fontWeight: '600' },
-  dialogConfirm: { color: colors.primaryStrong, fontSize: sizes.body + 1, fontWeight: '700' },
-  sheet: { backgroundColor: colors.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 16, paddingBottom: 24, minHeight: 120 },
-  handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, backgroundColor: colors.border, marginBottom: 12 },
+  dialogButton: { minHeight: 44, paddingHorizontal: 16, justifyContent: 'center', borderRadius: 10 },
+  dialogConfirmBtn: { minHeight: 44, paddingHorizontal: 18, justifyContent: 'center', borderRadius: 10, backgroundColor: colors.secondaryContainer },
+  dialogConfirmDanger: { backgroundColor: colors.errorContainer },
+  dialogCancel: { color: colors.muted, fontSize: 14, fontWeight: '600' },
+  dialogConfirm: { color: colors.primaryStrong, fontSize: 14, fontWeight: '700' },
+  sheet: {
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 28,
+    minHeight: 120,
+  },
+  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.border, marginBottom: 14 },
 });
