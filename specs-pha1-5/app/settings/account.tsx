@@ -12,8 +12,8 @@ import type { AuthSession, SyncStatus } from '@/config/composition';
 import { useServices } from '@/config/ServicesContext';
 import { notifyDataChanged } from '@/shared/dataEvents';
 import { Icon, type IconName } from '@/shared/Icon';
-import { colors, sizes } from '@/shared/theme';
-import { Button, Card, ConfirmDialog, IconBadge, Screen, Skeleton, useSnackbar } from '@/shared/ui';
+import { colors, sizes, tabular } from '@/shared/theme';
+import { Banner, Button, Card, ConfirmDialog, IconBadge, Screen, Skeleton, useSnackbar } from '@/shared/ui';
 
 function formatSyncTimestamp(iso: string | null): string {
   if (!iso) return 'Chưa đồng bộ lần nào';
@@ -40,8 +40,8 @@ function getSyncBadge(status: SyncStatus | null): {
     case 'offline':
       return {
         label: 'Ngoại tuyến — chờ có mạng để đồng bộ',
-        bg: '#FFF4D6',
-        fg: '#7A4B00',
+        bg: colors.warningContainer,
+        fg: colors.onWarningContainer,
         icon: 'cloud-off',
       };
     case 'error':
@@ -53,7 +53,7 @@ function getSyncBadge(status: SyncStatus | null): {
       };
     default:
       return {
-        label: 'Đã đồng bộ',
+        label: 'Đã đồng bộ an toàn',
         bg: colors.secondaryContainer,
         fg: colors.primaryStrong,
         icon: 'cloud-done',
@@ -286,24 +286,24 @@ export default function AccountSyncRoute() {
         <View>
           <Card testID="account-signed-in-card">
             <View style={styles.headerRow}>
-              <IconBadge icon="account-circle" color={colors.primaryStrong} size={48} />
+              <IconBadge icon="verified-user" color={colors.primary} size={48} />
               <View style={styles.headerText}>
                 <Text style={styles.cardTitle} testID="account-email">
                   {session.email ?? 'Tài khoản đã đăng nhập'}
                 </Text>
                 <Text style={styles.cardSub}>
                   {session.provider === 'google'
-                    ? 'Đăng nhập qua Google'
-                    : 'Đăng nhập qua Email & mật khẩu'}
+                    ? 'Xác thực qua Google OAuth'
+                    : 'Xác thực qua Email & mật khẩu'}
                 </Text>
               </View>
             </View>
           </Card>
 
           <Card testID="account-sync-card">
-            <Text style={styles.sectionTitle}>Trạng thái đồng bộ</Text>
+            <Text style={styles.sectionTitle}>Trạng thái đồng bộ đám mây</Text>
             <View style={[styles.badge, { backgroundColor: badge.bg }]} testID="sync-status-badge">
-              <Icon name={badge.icon} size={18} color={badge.fg} />
+              <Icon name={badge.icon} size={17} color={badge.fg} />
               <Text style={[styles.badgeText, { color: badge.fg }]}>{badge.label}</Text>
             </View>
 
@@ -315,15 +315,15 @@ export default function AccountSyncRoute() {
             </View>
 
             <View style={[styles.metaRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
-              <Text style={styles.metaLabel}>Thay đổi cục bộ chưa đồng bộ</Text>
+              <Text style={styles.metaLabel}>Thay đổi cục bộ chờ đẩy</Text>
               <Text style={styles.metaValue} testID="sync-pending-count">
                 {pendingCount}
               </Text>
             </View>
 
             {syncStatus?.state === 'error' && syncStatus.lastError ? (
-              <View style={styles.errorBox} testID="sync-error-detail">
-                <Text style={styles.errorBoxText}>{syncStatus.lastError}</Text>
+              <View style={{ marginTop: 12 }}>
+                <Banner tone="danger" text={syncStatus.lastError} testID="sync-error-detail" />
               </View>
             ) : null}
           </Card>
@@ -348,7 +348,7 @@ export default function AccountSyncRoute() {
         <View>
           <Card testID="account-offline-card">
             <View style={styles.headerRow}>
-              <IconBadge icon="cloud-off" color={colors.tertiary} size={48} />
+              <IconBadge icon="cloud-off" color={colors.transfer} size={48} />
               <View style={styles.headerText}>
                 <Text style={styles.cardTitle} testID="offline-status-title">
                   Đang dùng ngoại tuyến (dữ liệu lưu trên máy)
@@ -368,17 +368,8 @@ export default function AccountSyncRoute() {
           <Card>
             <Text style={styles.sectionTitle}>Đăng nhập hoặc tạo tài khoản</Text>
 
-            {bannerError ? (
-              <View style={styles.errorBox} testID="auth-error-banner">
-                <Text style={styles.errorBoxText}>{bannerError}</Text>
-              </View>
-            ) : null}
-
-            {bannerInfo ? (
-              <View style={styles.infoBox} testID="auth-info-banner">
-                <Text style={styles.infoBoxText}>{bannerInfo}</Text>
-              </View>
-            ) : null}
+            {bannerError ? <Banner tone="danger" text={bannerError} testID="auth-error-banner" /> : null}
+            {bannerInfo ? <Banner tone="info" text={bannerInfo} testID="auth-info-banner" /> : null}
 
             <View style={styles.field}>
               <Text style={styles.label}>Email</Text>
@@ -478,8 +469,7 @@ export default function AccountSyncRoute() {
               </View>
             ) : null}
             <Text style={styles.oauthHint}>
-              Đăng nhập Google sẽ mở trình duyệt để xác thực và quay lại ứng dụng qua liên kết{' '}
-              chitieu://auth/callback (cần bật nhà cung cấp Google và thêm URL chuyển hướng trong Supabase Dashboard).
+              Đăng nhập Google mở trình duyệt xác thực và quay lại ứng dụng qua chitieu://auth/callback.
             </Text>
           </Card>
         </View>
@@ -501,7 +491,7 @@ export default function AccountSyncRoute() {
 
 const styles = StyleSheet.create({
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  headerText: { flex: 1, gap: 4 },
+  headerText: { flex: 1, gap: 3 },
   cardTitle: { fontSize: 16, fontWeight: '700', color: colors.onSurface },
   cardSub: { fontSize: 13, color: colors.muted, lineHeight: 19 },
   pendingNote: {
@@ -520,37 +510,37 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     gap: 8,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 7,
     borderRadius: 999,
     marginBottom: 12,
   },
-  badgeText: { fontSize: 14, fontWeight: '700' },
+  badgeText: { fontSize: 13, fontWeight: '700' },
   metaRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 10,
+    paddingVertical: 11,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.surfaceContainerHighest,
     gap: 12,
   },
   metaLabel: { fontSize: 14, color: colors.muted, flex: 1 },
-  metaValue: { fontSize: 14, fontWeight: '600', color: colors.onSurface },
+  metaValue: { fontSize: 14, fontWeight: '700', color: colors.onSurface, ...tabular },
   actions: { gap: 12, marginTop: 4 },
   field: { gap: 6, marginBottom: 12 },
-  label: { fontSize: 14, fontWeight: '600', color: colors.muted },
+  label: { fontSize: 13, fontWeight: '600', color: colors.muted },
   input: {
-    minHeight: sizes.minTouch + 4,
+    minHeight: sizes.minTouch + 2,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: sizes.radius,
     paddingHorizontal: 14,
-    fontSize: 16,
+    fontSize: 15,
     backgroundColor: colors.surface,
     color: colors.onSurface,
   },
   passwordWrap: {
-    minHeight: sizes.minTouch + 4,
+    minHeight: sizes.minTouch + 2,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: sizes.radius,
@@ -560,9 +550,9 @@ const styles = StyleSheet.create({
   },
   passwordInput: {
     flex: 1,
-    minHeight: sizes.minTouch + 2,
+    minHeight: sizes.minTouch,
     paddingHorizontal: 14,
-    fontSize: 16,
+    fontSize: 15,
     color: colors.onSurface,
   },
   togglePass: {
@@ -570,23 +560,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     justifyContent: 'center',
   },
-  togglePassText: { fontSize: 13, fontWeight: '600', color: colors.primaryStrong },
+  togglePassText: { fontSize: 13, fontWeight: '700', color: colors.primaryStrong },
   inputError: { borderColor: colors.error },
-  fieldError: { fontSize: 13, color: colors.error },
-  errorBox: {
-    backgroundColor: colors.errorContainer,
-    borderRadius: sizes.radius,
-    padding: 12,
-    marginBottom: 12,
-  },
-  errorBoxText: { fontSize: 13, color: colors.onErrorContainer, lineHeight: 19 },
-  infoBox: {
-    backgroundColor: colors.secondaryContainer,
-    borderRadius: sizes.radius,
-    padding: 12,
-    marginBottom: 12,
-  },
-  infoBoxText: { fontSize: 13, color: colors.primaryStrong, lineHeight: 19 },
+  fieldError: { fontSize: 12, fontWeight: '500', color: colors.error },
   authButtons: { gap: 10, marginTop: 4 },
   dividerRow: {
     flexDirection: 'row',
