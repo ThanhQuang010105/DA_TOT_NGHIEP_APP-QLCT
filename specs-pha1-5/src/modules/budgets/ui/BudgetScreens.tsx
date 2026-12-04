@@ -58,7 +58,7 @@ export function BudgetListScreen(props: { ui: BudgetUi }) {
               return (
                 <EmptyState
                   icon="account-balance-wallet"
-                  message="Chưa có ngân sách. Đặt hạn mức theo hạng mục để được cảnh báo sớm khi chi tiêu gần chạm ngưỡng."
+                  message="Chưa có ngân sách. Đặt hạn mức theo danh mục để được cảnh báo sớm khi chi tiêu gần chạm ngưỡng."
                   actionLabel="Thêm ngân sách"
                   onAction={() => router.push('/budgets/edit')}
                 />
@@ -213,7 +213,7 @@ function BudgetForm(props: { ui: BudgetUi; cats: Category[]; status: BudgetStatu
       {topMsg(error) ? <Banner tone="danger" text={topMsg(error)!} /> : null}
 
       <Card>
-        <Text style={styles.label}>Hạng mục chi tiêu</Text>
+        <Text style={styles.label}>Danh mục chi tiêu</Text>
         {status ? (
           <View style={styles.lockedCat}>
             <IconBadge icon={categoryIcon(status.category.icon)} color={status.category.color} size={38} />

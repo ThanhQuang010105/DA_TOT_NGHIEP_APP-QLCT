@@ -64,7 +64,7 @@ test('TC-F02-25: create chi "ĂN  UỐNG" → CATEGORY_NAME_TAKEN, insert không
   const e = errOf(await svc.create(input({ name: 'ĂN  UỐNG' })));
   assert.equal(e.code, 'VALIDATION_FAILED');
   assert.equal(e.fields?.name.code, 'CATEGORY_NAME_TAKEN');
-  assert.equal(e.fields?.name.message, 'Đã có hạng mục tên này.');
+  assert.equal(e.fields?.name.message, 'Đã có danh mục tên này.');
   assert.equal(repo.insertCalls.length, 0);
 });
 test('TC-F02-26: create thu "Ăn uống" → ok (khác loại)', async () => {
@@ -86,7 +86,7 @@ test('TC-F02-29: create khi đã có 50 hạng mục → CATEGORY_LIMIT', async 
   repo.countActiveOverride = 50;
   const e = errOf(await svc.create(input()));
   assert.equal(e.code, 'CATEGORY_LIMIT');
-  assert.equal(e.message, 'Mỗi loại tối đa 50 hạng mục. Hãy lưu trữ bớt hạng mục không dùng.');
+  assert.equal(e.message, 'Mỗi loại tối đa 50 danh mục. Hãy lưu trữ bớt danh mục không dùng.');
 });
 test("TC-F02-30: repo insert trả 'duplicate' → ok với bản đã có", async () => {
   const { svc, repo } = setup();
@@ -109,7 +109,7 @@ test('TC-F02-33: update hạng mục đã lưu trữ → CATEGORY_ARCHIVED_READO
   const { svc } = setup([old()]);
   const e = errOf(await svc.update('cat_old', upd));
   assert.equal(e.code, 'CATEGORY_ARCHIVED_READONLY');
-  assert.equal(e.message, 'Hãy khôi phục hạng mục trước khi sửa.');
+  assert.equal(e.message, 'Hãy khôi phục danh mục trước khi sửa.');
 });
 test('TC-F02-34: update id không có → CATEGORY_NOT_FOUND', async () => {
   const { svc } = setup();
@@ -124,7 +124,7 @@ test('TC-F02-36: archive hạng mục Khác (chi và thu) → CATEGORY_PROTECTED
   for (const id of ['cat_other_expense', 'cat_other_income']) {
     const e = errOf(await svc.archive(id));
     assert.equal(e.code, 'CATEGORY_PROTECTED');
-    assert.equal(e.message, 'Không thể lưu trữ hạng mục này.');
+    assert.equal(e.message, 'Không thể lưu trữ danh mục này.');
   }
 });
 test('TC-F02-37: archive hạng mục đã lưu trữ → ok, archived_at giữ giá trị cũ', async () => {
@@ -154,7 +154,7 @@ test('F02-EXTRA-01: get trả hạng mục hoặc CATEGORY_NOT_FOUND', async () 
   assert.equal(valOf(await svc.get('cat_food')).name, 'Ăn uống');
   const e = errOf(await svc.get('khong_co'));
   assert.equal(e.code, 'CATEGORY_NOT_FOUND');
-  assert.equal(e.message, 'Hạng mục không còn tồn tại.');
+  assert.equal(e.message, 'Danh mục không còn tồn tại.');
 });
 test('F02-EXTRA-02: đổi tên hạng mục mặc định "Khác" được phép nhưng vẫn không lưu trữ được (bảo vệ theo code)', async () => {
   const { svc } = setup();

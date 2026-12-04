@@ -42,7 +42,7 @@ const valOf = <T,>(r: Result<T>): T => {
   assert.equal(r.ok, true, JSON.stringify(r));
   return (r as { ok: true; value: T }).value;
 };
-const upd = { amount: 55000, categoryId: 'cat_food', walletId: 'w1', occurredOn: '2026-11-26', note: null, tagNames: [] };
+const upd = { kind: 'expense' as const, amount: 55000, categoryId: 'cat_food', walletId: 'w1', occurredOn: '2026-11-26', note: null, tagNames: [] };
 
 test('TC-F01-58: create hợp lệ ghi đúng dòng và phát onChanged một lần', async () => {
   const { svc, repo, events } = setup([]);
@@ -130,6 +130,17 @@ test('TC-F01-69: update giữ nguyên hạng mục đã lưu trữ → ok; đổ
   assert.equal((await svc.update('t1', { ...upd, categoryId: 'cat_old' })).ok, true);
   const { svc: svc2 } = setup();
   assert.equal(errOf(await svc2.update('t1', { ...upd, categoryId: 'cat_old' })).fields?.categoryId.code, 'CATEGORY_ARCHIVED');
+});
+test('TC-F01-69b: update đổi kind expense → income với danh mục thu hợp lệ và phát before/after kind', async () => {
+  const { svc, events } = setup();
+  const bad = errOf(await svc.update('t1', { ...upd, kind: 'income', categoryId: 'cat_food' }));
+  assert.equal(bad.fields?.categoryId.code, 'CATEGORY_KIND_MISMATCH');
+  const r = valOf(await svc.update('t1', { ...upd, kind: 'income', categoryId: 'cat_salary' }));
+  assert.equal(r.kind, 'income');
+  assert.equal(r.categoryId, 'cat_salary');
+  assert.equal(events[0].action, 'update');
+  assert.equal(events[0].before?.kind, 'expense');
+  assert.equal(events[0].after?.kind, 'income');
 });
 
 test('TC-F01-70: remove giao dịch chi', async () => {
@@ -249,7 +260,7 @@ test('TC-F02-54: changeCategory dòng chuyển ví → TRANSFER_HAS_NO_CATEGORY'
   const { svc } = setupCc();
   const e = errOf(await svc.changeCategory('o1', 'cat_food'));
   assert.equal(e.code, 'TRANSFER_HAS_NO_CATEGORY');
-  assert.equal(e.message, 'Chuyển ví không có hạng mục.');
+  assert.equal(e.message, 'Chuyển ví không có danh mục.');
 });
 test('TC-F02-55: changeCategory sang hạng mục thu → CATEGORY_KIND_MISMATCH', async () => {
   const { svc } = setupCc();

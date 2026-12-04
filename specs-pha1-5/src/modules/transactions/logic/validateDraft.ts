@@ -3,6 +3,7 @@ import { validateAmount } from '@/core/money';
 import { validateIsoDateForEntry } from '@/core/date';
 import { MAX_TAGS_PER_TRANSACTION } from '@/core/palette';
 import { normalizeNameKey, normalizeTagName, validateTagName } from '@/core/text';
+import type { IsoDate } from '@/core/types';
 import type { CreateTransactionInput, FieldErrors, ValidationContext } from '../types';
 
 export const NOTE_MAX = 200;
@@ -75,4 +76,19 @@ export function validateTransactionDraft(
   }
 
   return errors;
+}
+
+/**
+ * Kiểm tra nhanh điều kiện kích hoạt nút xác nhận giao dịch (kịch bản A1):
+ * số tiền nguyên dương hợp lệ (`> 0đ`), đã chọn danh mục, nguồn tiền và ngày giao dịch hợp lệ.
+ */
+export function canSubmitTransactionDraft(
+  d: Pick<CreateTransactionInput, 'amount' | 'categoryId' | 'walletId' | 'occurredOn'>,
+  today: IsoDate,
+): boolean {
+  if (validateAmount(d.amount) !== null) return false;
+  if (d.categoryId === null || d.categoryId === '') return false;
+  if (d.walletId === null || d.walletId === '') return false;
+  if (validateIsoDateForEntry(d.occurredOn, today) !== null) return false;
+  return true;
 }

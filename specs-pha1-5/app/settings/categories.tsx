@@ -8,7 +8,7 @@ export default function CategoriesRoute() {
   const ui = useTransactionUi();
   return (
     <>
-      <Stack.Screen options={{ headerShown: true, title: 'Hạng mục' }} />
+      <Stack.Screen options={{ headerShown: true, title: 'Danh mục' }} />
       <CategoryManageScreen ui={ui} />
     </>
   );

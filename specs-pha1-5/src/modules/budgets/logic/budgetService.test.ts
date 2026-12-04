@@ -129,7 +129,7 @@ test('TC-F04-24: categoryId null', async () =>
 test('TC-F04-25: hạng mục thu → CATEGORY_KIND_MISMATCH', async () => {
   const e = errOf(await setup().svc.create(input({ categoryId: 'cat_salary' })));
   assert.equal(e.fields?.categoryId.code, 'CATEGORY_KIND_MISMATCH');
-  assert.equal(e.fields?.categoryId.message, 'Chỉ đặt ngân sách cho hạng mục chi.');
+  assert.equal(e.fields?.categoryId.message, 'Chỉ đặt ngân sách cho danh mục chi.');
 });
 test('TC-F04-26: hạng mục đã lưu trữ → CATEGORY_ARCHIVED', async () =>
   assert.equal(errOf(await setup().svc.create(input({ categoryId: 'cat_old' }))).fields?.categoryId.code, 'CATEGORY_ARCHIVED'));

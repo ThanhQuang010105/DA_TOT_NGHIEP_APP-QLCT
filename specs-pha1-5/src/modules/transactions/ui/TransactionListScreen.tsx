@@ -188,7 +188,7 @@ export function TransactionListScreen(props: {
   if (filter.kinds?.length) chips.push({ label: filter.kinds.map((k) => KIND_LABEL[k]).join(', '), clear: () => setFilter({ ...filter, kinds: undefined }) });
   if (filter.from || filter.to) chips.push({ label: `${filter.from ? formatDate(filter.from) : '…'} – ${filter.to ? formatDate(filter.to) : '…'}`, clear: () => setFilter({ ...filter, from: undefined, to: undefined }) });
   if (filter.walletId) chips.push({ label: walletName(filter.walletId), clear: () => setFilter({ ...filter, walletId: undefined }) });
-  if (filter.categoryId) chips.push({ label: catById.get(filter.categoryId)?.name ?? 'Hạng mục', clear: () => setFilter({ ...filter, categoryId: undefined }) });
+  if (filter.categoryId) chips.push({ label: catById.get(filter.categoryId)?.name ?? 'Danh mục', clear: () => setFilter({ ...filter, categoryId: undefined }) });
   if (filter.tagId) chips.push({ label: 'Thẻ', clear: () => setFilter({ ...filter, tagId: undefined }) });
 
   return (
@@ -337,7 +337,7 @@ function FilterSheet(props: { visible: boolean; onClose: () => void; ui: Transac
       </View>
       {!transferOnly ? (
         <>
-          <Text style={styles.sheetLabel}>Hạng mục</Text>
+          <Text style={styles.sheetLabel}>Danh mục</Text>
           <CategoryPicker
             categories={(props.ref_?.categories ?? []).filter((c) => !c.archivedAt && (!f.kinds || f.kinds.length === 0 || f.kinds.includes(c.kind)))}
             value={f.categoryId ?? null}

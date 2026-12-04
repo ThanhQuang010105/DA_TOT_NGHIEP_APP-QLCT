@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { t } from '@/core/i18n/vi';
 import { compareNamesVi, normalizeNameKey } from '@/core/text';
 import { Icon } from '@/shared/Icon';
 import { categoryIcon } from '@/shared/icons';
@@ -8,7 +9,7 @@ import { BottomSheet, IconBadge } from '@/shared/ui';
 import type { Category } from '../types';
 
 /**
- * Chọn hạng mục (10 §8, SCR-24): lưới 3 cột sắc nét (5 hạng mục + ô "Tất cả") mở bảng chọn có ô tìm kiếm.
+ * Chọn danh mục (10 §8, SCR-24): lưới 3 cột sắc nét (5 danh mục + ô "Khác") mở bảng chọn có ô tìm kiếm.
  * Khi được chọn, ô nổi viền màu thương hiệu và nền mint nhạt thay vì tô khối tối nặng nề.
  */
 export function CategoryPicker(props: {
@@ -63,24 +64,24 @@ export function CategoryPicker(props: {
             <Icon name="apps" size={20} color={colors.primaryStrong} />
           </View>
           <Text style={[styles.tileText, { color: colors.primaryStrong }]} numberOfLines={1}>
-            Xem tất cả
+            {t('category.picker.other')}
           </Text>
         </Pressable>
       </View>
       <BottomSheet visible={open} onClose={() => setOpen(false)}>
-        <Text style={styles.title}>Chọn hạng mục</Text>
+        <Text style={styles.title}>{t('category.picker.title')}</Text>
         <View style={styles.searchWrap}>
           <Icon name="search" size={20} color={colors.muted} />
           <TextInput
             testID="category-sheet-search"
             value={q}
             onChangeText={setQ}
-            placeholder="Tìm tên hạng mục..."
+            placeholder={t('category.picker.searchPlaceholder')}
             placeholderTextColor={colors.outline}
             style={styles.searchInput}
           />
         </View>
-        {filtered.length === 0 ? <Text style={styles.empty}>Không tìm thấy hạng mục phù hợp</Text> : null}
+        {filtered.length === 0 ? <Text style={styles.empty}>{t('category.picker.empty')}</Text> : null}
         <ScrollView style={{ maxHeight: 380 }}>
           <View style={styles.grid}>
             {filtered.map((c) => {

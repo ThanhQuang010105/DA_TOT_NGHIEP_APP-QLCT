@@ -147,7 +147,7 @@ export function ReportScreen(props: { ui: ReportUi }) {
                   <>
                     <Card>
                       <View style={styles.cardHead}>
-                        <Text style={styles.cardTitle}>Cơ cấu theo hạng mục</Text>
+                        <Text style={styles.cardTitle}>Cơ cấu theo danh mục</Text>
                       </View>
                       <Segmented options={[{ value: 'expense', label: 'Chi tiêu' }, { value: 'income', label: 'Thu nhập' }]} value={pieKind} onChange={setPieKind} testID="report-pie-kind" />
                       {slices.length === 0 ? (

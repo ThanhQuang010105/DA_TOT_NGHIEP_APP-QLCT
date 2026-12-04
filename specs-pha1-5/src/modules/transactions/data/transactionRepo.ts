@@ -97,9 +97,9 @@ export function createTransactionRepo(db: SqlDb): TransactionRepo {
       let changed = false;
       await db.withTransactionAsync(async () => {
         const res = await db.runAsync(
-          'UPDATE transactions SET wallet_id = ?, category_id = ?, amount = ?, occurred_on = ?, note = ?, updated_at = ? ' +
+          'UPDATE transactions SET kind = ?, wallet_id = ?, category_id = ?, amount = ?, occurred_on = ?, note = ?, updated_at = ? ' +
             'WHERE id = ? AND deleted_at IS NULL',
-          [patch.walletId, patch.categoryId, patch.amount, patch.occurredOn, patch.note, updatedAt, id],
+          [patch.kind, patch.walletId, patch.categoryId, patch.amount, patch.occurredOn, patch.note, updatedAt, id],
         );
         if (res.changes === 0) return;
         changed = true;

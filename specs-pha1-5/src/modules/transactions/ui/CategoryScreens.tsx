@@ -18,11 +18,11 @@ import {
 import type { Category, TransactionUi } from '../types';
 
 const KINDS: { value: CategoryKind; label: string }[] = [
-  { value: 'expense', label: 'Hạng mục Chi' },
-  { value: 'income', label: 'Hạng mục Thu' },
+  { value: 'expense', label: 'Danh mục Chi' },
+  { value: 'income', label: 'Danh mục Thu' },
 ];
 
-/** SCR-20 Quản lý hạng mục. */
+/** SCR-20 Quản lý danh mục. */
 export function CategoryManageScreen(props: { ui: TransactionUi }) {
   const router = useRouter();
   const [kind, setKind] = useState<CategoryKind>('expense');
@@ -30,14 +30,14 @@ export function CategoryManageScreen(props: { ui: TransactionUi }) {
   const { state, reload } = useLoad(() => props.ui.categories.list(kind, { includeArchived: true }), [kind]);
   return (
     <Screen
-      footer={<Button testID="category-add" label="+ Thêm hạng mục" onPress={() => router.push(`/settings/category/new?kind=${kind}`)} />}
+      footer={<Button testID="category-add" label="+ Thêm danh mục" onPress={() => router.push(`/settings/category/new?kind=${kind}`)} />}
     >
       <Segmented options={KINDS} value={kind} onChange={setKind} testID="category-kind" />
-      <Async state={state} onRetry={reload} errorMessage="Không tải được hạng mục.">
+      <Async state={state} onRetry={reload} errorMessage="Không tải được danh mục.">
         {(all) => {
           const active = all.filter((c) => !c.archivedAt);
           const archived = all.filter((c) => c.archivedAt);
-          if (all.length === 0) return <EmptyState message="Chưa có hạng mục nào." actionLabel="Thêm hạng mục" onAction={() => router.push(`/settings/category/new?kind=${kind}`)} />;
+          if (all.length === 0) return <EmptyState message="Chưa có danh mục nào." actionLabel="Thêm danh mục" onAction={() => router.push(`/settings/category/new?kind=${kind}`)} />;
           const row = (c: Category) => (
             <ListRow
               key={c.id}
@@ -66,7 +66,7 @@ export function CategoryManageScreen(props: { ui: TransactionUi }) {
   );
 }
 
-/** SCR-21 Thêm / sửa hạng mục (`id === 'new'` là thêm). */
+/** SCR-21 Thêm / sửa danh mục (`id === 'new'` là thêm). */
 export function CategoryFormScreen(props: { ui: TransactionUi; id: string; kind?: CategoryKind }) {
   const isNew = props.id === 'new';
   const { state, reload } = useLoad(async () => {
@@ -78,7 +78,7 @@ export function CategoryFormScreen(props: { ui: TransactionUi; id: string; kind?
     return { category: r.ok ? r.value : null, used: [] as string[] };
   }, [props.id]);
   return (
-    <Async state={state} onRetry={reload} errorMessage="Không tải được hạng mục.">
+    <Async state={state} onRetry={reload} errorMessage="Không tải được danh mục.">
       {(d) => (!isNew && !d.category ? <GoneBack /> : <CategoryForm ui={props.ui} isNew={isNew} category={d.category} kind={props.kind ?? 'expense'} used={d.used} />)}
     </Async>
   );
@@ -88,7 +88,7 @@ function GoneBack() {
   const router = useRouter();
   const snackbar = useSnackbar();
   React.useEffect(() => {
-    snackbar.show({ message: 'Hạng mục không còn tồn tại.' });
+    snackbar.show({ message: 'Danh mục không còn tồn tại.' });
     router.back();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
@@ -128,9 +128,9 @@ function CategoryForm(props: { ui: TransactionUi; isNew: boolean; category: Cate
     try {
       const r = c ? await props.ui.categories.update(c.id, { name, icon, color }) : await props.ui.categories.create({ id, kind, name, icon, color });
       if (!r.ok) return void setError(r.error);
-      done(c ? 'Đã lưu thay đổi' : 'Đã thêm hạng mục');
+      done(c ? 'Đã lưu thay đổi' : 'Đã thêm danh mục');
     } catch {
-      setError({ code: 'SAVE_ERROR', message: 'Không lưu được hạng mục. Vui lòng thử lại.' });
+      setError({ code: 'SAVE_ERROR', message: 'Không lưu được danh mục. Vui lòng thử lại.' });
     } finally {
       setBusy(false);
     }
@@ -140,30 +140,30 @@ function CategoryForm(props: { ui: TransactionUi; isNew: boolean; category: Cate
     if (!c) return;
     const r = await props.ui.categories.archive(c.id);
     if (!r.ok) return void setError(r.error);
-    done('Đã lưu trữ hạng mục');
+    done('Đã lưu trữ danh mục');
   };
   const restore = async () => {
     if (!c) return;
     const r = await props.ui.categories.restore(c.id);
     if (!r.ok) return void setError(r.error);
-    done('Đã khôi phục hạng mục');
+    done('Đã khôi phục danh mục');
   };
 
   return (
     <Screen footer={readOnly ? <Button testID="category-restore" label="Khôi phục" onPress={restore} /> : <Button testID="category-save" label={t('common.save')} onPress={save} disabled={busy} />}>
       {guard}
       {topMsg(error) ? <Banner tone="danger" text={topMsg(error)!} /> : null}
-      {readOnly ? <Banner tone="warning" text="Hạng mục đã lưu trữ. Hãy khôi phục hạng mục trước khi sửa." /> : null}
+      {readOnly ? <Banner tone="warning" text="Danh mục đã lưu trữ. Hãy khôi phục danh mục trước khi sửa." /> : null}
 
       <Card>
         <View style={styles.previewHead}>
           <IconBadge icon={categoryIcon(icon)} color={color} size={52} />
           <View style={{ flex: 1 }}>
-            <Text style={styles.previewTitle} numberOfLines={1}>{name.trim() || 'Tên hạng mục mới'}</Text>
-            <Text style={styles.previewSub}>{kind === 'expense' ? 'Hạng mục Chi tiêu' : 'Hạng mục Thu nhập'}</Text>
+            <Text style={styles.previewTitle} numberOfLines={1}>{name.trim() || 'Tên danh mục mới'}</Text>
+            <Text style={styles.previewSub}>{kind === 'expense' ? 'Danh mục Chi tiêu' : 'Danh mục Thu nhập'}</Text>
           </View>
         </View>
-        <TextField testID="category-name" label="Tên hạng mục" value={name} onChangeText={touch(setName)} maxLength={30} counterFrom={20} editable={!readOnly} error={fieldMsg(error, 'name')} />
+        <TextField testID="category-name" label="Tên danh mục" value={name} onChangeText={touch(setName)} maxLength={30} counterFrom={20} editable={!readOnly} error={fieldMsg(error, 'name')} />
         {props.isNew ? <Segmented options={KINDS} value={kind} onChange={touch(setKind)} testID="category-form-kind" /> : null}
       </Card>
 
@@ -172,8 +172,8 @@ function CategoryForm(props: { ui: TransactionUi; isNew: boolean; category: Cate
         <ColorPicker label="Màu sắc nhận diện" value={color} onChange={touch(setColor)} disabled={readOnly} error={fieldMsg(error, 'color')} />
       </Card>
 
-      {!props.isNew && !readOnly && !protectedCat ? <Button testID="category-archive" variant="danger" label="Lưu trữ hạng mục" onPress={() => setConfirm(true)} /> : null}
-      <ConfirmDialog visible={confirm} title="Lưu trữ hạng mục?" body="Giao dịch cũ vẫn giữ nguyên. Hạng mục sẽ không còn trong danh sách chọn." confirmLabel="Lưu trữ" cancelLabel={t('common.cancel')} destructive onCancel={() => setConfirm(false)} onConfirm={archive} />
+      {!props.isNew && !readOnly && !protectedCat ? <Button testID="category-archive" variant="danger" label="Lưu trữ danh mục" onPress={() => setConfirm(true)} /> : null}
+      <ConfirmDialog visible={confirm} title="Lưu trữ danh mục?" body="Giao dịch cũ vẫn giữ nguyên. Danh mục sẽ không còn trong danh sách chọn." confirmLabel="Lưu trữ" cancelLabel={t('common.cancel')} destructive onCancel={() => setConfirm(false)} onConfirm={archive} />
     </Screen>
   );
 }
