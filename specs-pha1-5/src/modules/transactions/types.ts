@@ -62,7 +62,7 @@ export interface CreateTransactionInput {
   note: string | null;
   tagNames: string[]; // tên thẻ do người dùng gõ hoặc chọn; logic chuẩn hóa
 }
-export type UpdateTransactionInput = Omit<CreateTransactionInput, 'id' | 'kind'>;
+export type UpdateTransactionInput = Omit<CreateTransactionInput, 'id'>;
 
 export interface FormDefaults {
   kind: 'expense' | 'income';
@@ -224,6 +224,7 @@ export interface TagInput {
   nameKey: string;
 }
 export interface TransactionPatch {
+  kind: 'expense' | 'income';
   walletId: Id;
   categoryId: Id;
   amount: Vnd;

@@ -8,7 +8,7 @@ import { notifyDataChanged } from '@/shared/dataEvents';
 import { fieldMsg, topMsg } from '@/shared/errors';
 import { useLoad } from '@/shared/hooks';
 import { colors } from '@/shared/theme';
-import { Async, Banner, Button, Card, DateField, EmptyState, MoneyInput, Screen, Segmented, TextField, useDiscardGuard, useSnackbar } from '@/shared/ui';
+import { Async, Banner, Button, Card, ConfirmDialog, DateField, EmptyState, MoneyInput, Screen, Segmented, TextField, useDiscardGuard, useSnackbar } from '@/shared/ui';
 import type { Category, TransactionUi } from '../types';
 import { canSubmitTransactionDraft } from '../logic/validateDraft';
 import { CategoryPicker } from './CategoryPicker';
@@ -86,6 +86,7 @@ function Form(props: { ui: TransactionUi; id?: string; initial: Initial; ref_: A
   const [error, setError] = useState<AppError | null>(null);
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const guard = useDiscardGuard(dirty && !busy);
   const touch = <T,>(set: (v: T) => void) => (v: T) => {
     setDirty(true);
@@ -95,7 +96,7 @@ function Form(props: { ui: TransactionUi; id?: string; initial: Initial; ref_: A
   const today = ui.today() as IsoDate;
   const canSubmit = canSubmitTransactionDraft({ amount, categoryId, walletId, occurredOn }, today);
   const showManual = editing || entryMode === 'manual';
-  const submitLabel = editing ? t('common.save') : kind === 'expense' ? t('tx.submit.expense') : t('tx.submit.income');
+  const submitLabel = editing ? t('tx.submit.edit') : kind === 'expense' ? t('tx.submit.expense') : t('tx.submit.income');
 
   const activeWallets = ref_.wallets.filter((w) => !w.archivedAt || w.id === props.initial.walletId);
   const categoriesOfKind: Category[] = ref_.categories
@@ -103,9 +104,13 @@ function Form(props: { ui: TransactionUi; id?: string; initial: Initial; ref_: A
     .sort((a, b) => a.sortOrder - b.sortOrder);
 
   const switchKind = async (k: Kind) => {
-    if (editing || k === kind) return;
+    if (k === kind) return;
     setKind(k);
     setDirty(true);
+    if (editing && k === props.initial.kind) {
+      setCategoryId(props.initial.categoryId);
+      return;
+    }
     const d = await ui.transactions.getFormDefaults(k);
     setCategoryId(d.categoryId);
   };
@@ -116,7 +121,7 @@ function Form(props: { ui: TransactionUi; id?: string; initial: Initial; ref_: A
     setError(null);
     try {
       const r = editing
-        ? await ui.transactions.update(newId, { amount, categoryId, walletId, occurredOn, note: note === '' ? null : note, tagNames })
+        ? await ui.transactions.update(newId, { kind, amount, categoryId, walletId, occurredOn, note: note === '' ? null : note, tagNames })
         : await ui.transactions.create({ id: newId, kind, amount, categoryId, walletId, occurredOn, note: note === '' ? null : note, tagNames });
       if (!r.ok) {
         if (r.error.code === 'TRANSACTION_NOT_FOUND') {
@@ -138,19 +143,27 @@ function Form(props: { ui: TransactionUi; id?: string; initial: Initial; ref_: A
   };
 
   const remove = async () => {
-    const r = await ui.transactions.remove(newId);
-    if (!r.ok) return void snackbar.show({ message: r.error.message });
-    setDirty(false);
-    notifyDataChanged();
-    const ids = r.value.removedIds;
-    router.back();
-    snackbar.show({
-      message: 'Đã xóa giao dịch',
-      actionLabel: t('common.undo'),
-      onAction: () => {
-        void ui.transactions.restore(ids).then(() => notifyDataChanged());
-      },
-    });
+    if (busy) return;
+    setConfirmDelete(false);
+    setBusy(true);
+    try {
+      const r = await ui.transactions.remove(newId);
+      if (!r.ok) return void snackbar.show({ message: r.error.message });
+      setDirty(false);
+      notifyDataChanged();
+      const ids = r.value.removedIds;
+      router.back();
+      snackbar.show({
+        message: t('tx.deleteSuccess'),
+        actionLabel: t('common.undo'),
+        durationMs: 5000,
+        onAction: () => {
+          void ui.transactions.restore(ids).then(() => notifyDataChanged());
+        },
+      });
+    } finally {
+      setBusy(false);
+    }
   };
 
   if (!editing && activeWallets.length === 0) {
@@ -190,7 +203,6 @@ function Form(props: { ui: TransactionUi; id?: string; initial: Initial; ref_: A
             ]}
             value={kind}
             onChange={(k) => void switchKind(k)}
-            disabled={editing}
           />
           <MoneyInput
             testID="transaction-amount"
@@ -221,7 +233,17 @@ function Form(props: { ui: TransactionUi; id?: string; initial: Initial; ref_: A
 
           {editing ? (
             <View style={{ marginTop: 4 }}>
-              <Button testID="transaction-delete" variant="danger" label={t('common.delete')} onPress={remove} />
+              <Button testID="transaction-delete" variant="danger" label={t('common.delete')} onPress={() => setConfirmDelete(true)} disabled={busy} />
+              <ConfirmDialog
+                visible={confirmDelete}
+                title={t('tx.deleteConfirm.title')}
+                body={t('tx.deleteConfirm.body')}
+                confirmLabel={t('common.agree')}
+                cancelLabel={t('common.cancel')}
+                destructive
+                onCancel={() => setConfirmDelete(false)}
+                onConfirm={() => void remove()}
+              />
             </View>
           ) : null}
         </>

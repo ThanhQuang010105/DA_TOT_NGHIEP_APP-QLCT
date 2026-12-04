@@ -79,13 +79,22 @@ test('F01-SQL-03: create lỗi CHECK (amount = 0) vẫn ném lỗi, không để
 test('F01-SQL-04: update đổi trường, thay thẻ; dòng đã xóa hoặc không có → false', async () => {
   const { repo } = await setup();
   await repo.create(makeTx({ id: 't1' }), [{ id: 'g1', name: 'a', nameKey: 'a' }]);
-  const patch = { walletId: 'w_cash', categoryId: 'cat_transport', amount: 55000 as Vnd, occurredOn: day(25), note: 'x' };
+  const patch = { kind: 'expense' as const, walletId: 'w_cash', categoryId: 'cat_transport', amount: 55000 as Vnd, occurredOn: day(25), note: 'x' };
   assert.equal(await repo.update('t1', patch, [{ id: 'g2', name: 'b', nameKey: 'b' }], ts('27T00:00:00')), true);
   const t = await repo.findById('t1');
   assert.equal(t?.amount, 55000);
   assert.equal(t?.updatedAt, ts('27T00:00:00'));
   assert.equal(t?.createdAt, makeTx({ id: 't1' }).createdAt);
   assert.deepEqual((await repo.getTagNames(['t1'])).get('t1'), ['b']);
+  // Đổi loại giao dịch expense → income với danh mục thu hợp lệ
+  assert.equal(await repo.update('t1', { ...patch, kind: 'income', categoryId: 'cat_salary' }, [], ts('27T00:30:00')), true);
+  assert.equal((await repo.findById('t1'))?.kind, 'income');
+  assert.equal((await repo.findById('t1'))?.categoryId, 'cat_salary');
+  // Trigger trg_tx_category_kind_upd vẫn chặn khi kind lệch loại danh mục
+  await assert.rejects(
+    repo.update('t1', { ...patch, kind: 'income', categoryId: 'cat_food' }, [], ts('27T00:40:00')),
+    /CATEGORY_KIND_MISMATCH/,
+  );
   assert.equal(await repo.update('khong_co', patch, [], ts('27T00:00:00')), false);
   await repo.setDeleted(['t1'], ts('27T01:00:00'), ts('27T01:00:00'));
   assert.equal(await repo.update('t1', patch, [], ts('27T02:00:00')), false);

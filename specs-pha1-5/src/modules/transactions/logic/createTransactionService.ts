@@ -135,13 +135,14 @@ export function createTransactionService(deps: TransactionServiceDeps): Transact
         categoryId: old.categoryId,
         walletId: old.walletId,
       });
-      const errors = validateTransactionDraft({ ...input, kind: old.kind }, ctx);
+      const errors = validateTransactionDraft(input, ctx);
       if (Object.keys(errors).length > 0) return validationFailed(errors);
 
       const updatedAt = clock.now();
       const done = await repo.update(
         id,
         {
+          kind: input.kind,
           walletId: input.walletId!,
           categoryId: input.categoryId!,
           amount: vnd(input.amount!),
