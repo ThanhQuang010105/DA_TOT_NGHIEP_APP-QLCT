@@ -120,7 +120,7 @@ export default function SettingsRoute() {
                   testID="setting-account"
                 />
                 <ListRow
-                  title="Hạng mục"
+                  title="Danh mục"
                   subtitle="Quản lý danh mục thu và chi"
                   left={<IconBadge icon="category" color={colors.primary} size={38} />}
                   chevron

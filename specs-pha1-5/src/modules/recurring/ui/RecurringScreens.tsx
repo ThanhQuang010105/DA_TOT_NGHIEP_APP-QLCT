@@ -100,7 +100,7 @@ export function RecurringListScreen(props: { ui: RecurringUi }) {
                 </View>
                 {v.needsFix ? (
                   <View style={[styles.modePill, { backgroundColor: colors.errorContainer }]}>
-                    <Text style={[styles.modePillText, { color: colors.onErrorContainer }]}>Cần cập nhật ví/hạng mục</Text>
+                    <Text style={[styles.modePillText, { color: colors.onErrorContainer }]}>Cần cập nhật ví/danh mục</Text>
                   </View>
                 ) : null}
               </View>
@@ -303,7 +303,7 @@ function RecurringForm(props: { ui: RecurringUi; view: RecurringRuleView | null;
 
         <View style={styles.divider} />
 
-        <Text style={styles.label}>Hạng mục</Text>
+        <Text style={styles.label}>Danh mục</Text>
         <CategoryPicker categories={cats} value={categoryId} onChange={touch(setCategoryId)} />
         {fieldMsg(error, 'categoryId') ? <Text style={styles.err}>{fieldMsg(error, 'categoryId')}</Text> : null}
       </Card>

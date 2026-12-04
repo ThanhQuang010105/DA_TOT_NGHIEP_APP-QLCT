@@ -29,7 +29,7 @@ export { createTransactionService } from './logic/createTransactionService';
 export { groupByDate } from './logic/groupByDate';
 export type { DateGroup } from './logic/groupByDate';
 export { getFormDefaults } from './logic/formDefaults';
-export { normalizeNote, normalizeTagList, validateTransactionDraft } from './logic/validateDraft';
+export { canSubmitTransactionDraft, normalizeNote, normalizeTagList, validateTransactionDraft } from './logic/validateDraft';
 export type {
   CategoryService,
   CategoryServiceDeps,

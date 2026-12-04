@@ -249,7 +249,7 @@ test('TC-F02-54: changeCategory dòng chuyển ví → TRANSFER_HAS_NO_CATEGORY'
   const { svc } = setupCc();
   const e = errOf(await svc.changeCategory('o1', 'cat_food'));
   assert.equal(e.code, 'TRANSFER_HAS_NO_CATEGORY');
-  assert.equal(e.message, 'Chuyển ví không có hạng mục.');
+  assert.equal(e.message, 'Chuyển ví không có danh mục.');
 });
 test('TC-F02-55: changeCategory sang hạng mục thu → CATEGORY_KIND_MISMATCH', async () => {
   const { svc } = setupCc();

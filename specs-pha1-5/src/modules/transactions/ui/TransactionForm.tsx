@@ -10,11 +10,13 @@ import { useLoad } from '@/shared/hooks';
 import { colors } from '@/shared/theme';
 import { Async, Banner, Button, Card, DateField, EmptyState, MoneyInput, Screen, Segmented, TextField, useDiscardGuard, useSnackbar } from '@/shared/ui';
 import type { Category, TransactionUi } from '../types';
+import { canSubmitTransactionDraft } from '../logic/validateDraft';
 import { CategoryPicker } from './CategoryPicker';
 import { loadRefData } from './refData';
 import { TagInput } from './TagInput';
 
 type Kind = 'expense' | 'income';
+type EntryMode = 'manual' | 'image';
 
 interface Initial {
   kind: Kind;
@@ -73,6 +75,7 @@ function Form(props: { ui: TransactionUi; id?: string; initial: Initial; ref_: A
   const snackbar = useSnackbar();
   const editing = props.id !== undefined;
   const newId = useRef(props.id ?? ui.newId()).current;
+  const [entryMode, setEntryMode] = useState<EntryMode>('manual');
   const [kind, setKind] = useState<Kind>(props.initial.kind);
   const [amount, setAmount] = useState<number | null>(props.initial.amount);
   const [categoryId, setCategoryId] = useState<string | null>(props.initial.categoryId);
@@ -89,6 +92,11 @@ function Form(props: { ui: TransactionUi; id?: string; initial: Initial; ref_: A
     set(v);
   };
 
+  const today = ui.today() as IsoDate;
+  const canSubmit = canSubmitTransactionDraft({ amount, categoryId, walletId, occurredOn }, today);
+  const showManual = editing || entryMode === 'manual';
+  const submitLabel = editing ? t('common.save') : kind === 'expense' ? t('tx.submit.expense') : t('tx.submit.income');
+
   const activeWallets = ref_.wallets.filter((w) => !w.archivedAt || w.id === props.initial.walletId);
   const categoriesOfKind: Category[] = ref_.categories
     .filter((c) => c.kind === kind && (!c.archivedAt || c.id === props.initial.categoryId))
@@ -103,7 +111,7 @@ function Form(props: { ui: TransactionUi; id?: string; initial: Initial; ref_: A
   };
 
   const save = async () => {
-    if (busy) return;
+    if (busy || !canSubmit) return;
     setBusy(true);
     setError(null);
     try {
@@ -120,10 +128,10 @@ function Form(props: { ui: TransactionUi; id?: string; initial: Initial; ref_: A
       }
       setDirty(false);
       notifyDataChanged();
-      snackbar.show({ message: editing ? 'Đã lưu thay đổi' : 'Đã lưu giao dịch' });
+      snackbar.show({ message: editing ? t('tx.saveSuccess.edit') : t('tx.saveSuccess.create') });
       router.back();
     } catch {
-      setError({ code: 'SAVE_ERROR', message: 'Không lưu được giao dịch. Vui lòng thử lại.' });
+      setError({ code: 'SAVE_ERROR', message: t('tx.saveError.unexpected') });
     } finally {
       setBusy(false);
     }
@@ -150,51 +158,74 @@ function Form(props: { ui: TransactionUi; id?: string; initial: Initial; ref_: A
   }
 
   return (
-    <Screen footer={<Button testID="transaction-save" label={t('common.save')} onPress={save} disabled={busy} />}>
+    <Screen footer={showManual ? <Button testID="transaction-save" label={submitLabel} onPress={save} disabled={busy || !canSubmit} /> : undefined}>
       {guard}
-      {topMsg(error) ? <Banner tone="danger" text={topMsg(error)!} testID="transaction-form-error" /> : null}
-      <Segmented
-        testID="transaction-kind"
-        options={[
-          { value: 'expense', label: 'Khoản chi' },
-          { value: 'income', label: 'Khoản thu' },
-        ]}
-        value={kind}
-        onChange={(k) => void switchKind(k)}
-        disabled={editing}
-      />
-      <MoneyInput
-        testID="transaction-amount"
-        label={kind === 'expense' ? 'Số tiền chi ra' : 'Số tiền thu vào'}
-        value={amount}
-        onChange={touch(setAmount)}
-        error={fieldMsg(error, 'amount')}
-        hero={{ color: kind === 'expense' ? colors.expense : colors.income, sign: kind === 'expense' ? '−' : '+' }}
-      />
-
-      <Card>
-        <Text style={styles.label}>Hạng mục</Text>
-        <CategoryPicker categories={categoriesOfKind} value={categoryId} onChange={touch(setCategoryId)} />
-        {fieldMsg(error, 'categoryId') ? <Text style={styles.err}>{fieldMsg(error, 'categoryId')}</Text> : null}
-
-        <View style={styles.divider} />
-
-        <Text style={styles.label}>Nguồn ví</Text>
-        <WalletPicker wallets={activeWallets} value={walletId} onChange={touch(setWalletId)} balances={ref_.balances} />
-        {fieldMsg(error, 'walletId') ? <Text style={styles.err}>{fieldMsg(error, 'walletId')}</Text> : null}
-      </Card>
-
-      <Card>
-        <DateField testID="transaction-date" label="Ngày giao dịch" value={occurredOn} today={ui.today() as IsoDate} onChange={touch(setOccurredOn)} error={fieldMsg(error, 'occurredOn')} />
-        <TextField testID="transaction-note" label="Ghi chú (không bắt buộc)" placeholder="Ví dụ: Cà phê sáng, tiền điện..." value={note} onChangeText={touch(setNote)} maxLength={200} counterFrom={150} error={fieldMsg(error, 'note')} />
-        <TagInput tags={ui.tags} value={tagNames} onChange={touch(setTagNames)} error={fieldMsg(error, 'tagNames')} />
-      </Card>
-
-      {editing ? (
-        <View style={{ marginTop: 4 }}>
-          <Button testID="transaction-delete" variant="danger" label={t('common.delete')} onPress={remove} />
-        </View>
+      {!editing ? (
+        <Segmented
+          testID="transaction-entry-mode"
+          options={[
+            { value: 'manual', label: t('tx.entryMode.manual') },
+            { value: 'image', label: t('tx.entryMode.image') },
+          ]}
+          value={entryMode}
+          onChange={setEntryMode}
+        />
       ) : null}
+
+      {!showManual ? (
+        <EmptyState
+          testID="transaction-image-unsupported"
+          message={`${t('tx.imageUnsupported.title')}\n${t('tx.imageUnsupported.body')}`}
+          actionLabel={t('tx.entryMode.manual')}
+          onAction={() => setEntryMode('manual')}
+        />
+      ) : (
+        <>
+          {topMsg(error) ? <Banner tone="danger" text={topMsg(error)!} testID="transaction-form-error" /> : null}
+          <Segmented
+            testID="transaction-kind"
+            options={[
+              { value: 'expense', label: t('tx.kind.expense') },
+              { value: 'income', label: t('tx.kind.income') },
+            ]}
+            value={kind}
+            onChange={(k) => void switchKind(k)}
+            disabled={editing}
+          />
+          <MoneyInput
+            testID="transaction-amount"
+            label={t('tx.field.amountRequired')}
+            value={amount}
+            onChange={touch(setAmount)}
+            error={fieldMsg(error, 'amount')}
+            hero={{ color: kind === 'expense' ? colors.expense : colors.income, sign: kind === 'expense' ? '−' : '+' }}
+          />
+
+          <Card>
+            <Text style={styles.label}>{t('tx.field.categoryRequired')}</Text>
+            <CategoryPicker categories={categoriesOfKind} value={categoryId} onChange={touch(setCategoryId)} />
+            {fieldMsg(error, 'categoryId') ? <Text style={styles.err}>{fieldMsg(error, 'categoryId')}</Text> : null}
+
+            <View style={styles.divider} />
+
+            <Text style={styles.label}>{t('tx.field.walletRequired')}</Text>
+            <WalletPicker wallets={activeWallets} value={walletId} onChange={touch(setWalletId)} balances={ref_.balances} />
+            {fieldMsg(error, 'walletId') ? <Text style={styles.err}>{fieldMsg(error, 'walletId')}</Text> : null}
+          </Card>
+
+          <Card>
+            <DateField testID="transaction-date" label={t('tx.field.dateRequired')} value={occurredOn} today={today} onChange={touch(setOccurredOn)} error={fieldMsg(error, 'occurredOn')} />
+            <TextField testID="transaction-note" label={t('tx.field.noteOptional')} placeholder={t('tx.field.notePlaceholder')} value={note} onChangeText={touch(setNote)} maxLength={200} counterFrom={150} error={fieldMsg(error, 'note')} />
+            <TagInput tags={ui.tags} value={tagNames} onChange={touch(setTagNames)} error={fieldMsg(error, 'tagNames')} />
+          </Card>
+
+          {editing ? (
+            <View style={{ marginTop: 4 }}>
+              <Button testID="transaction-delete" variant="danger" label={t('common.delete')} onPress={remove} />
+            </View>
+          ) : null}
+        </>
+      )}
     </Screen>
   );
 }

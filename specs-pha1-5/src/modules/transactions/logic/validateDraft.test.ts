@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeNote, normalizeTagList, validateTransactionDraft } from './validateDraft';
+import { canSubmitTransactionDraft, normalizeNote, normalizeTagList, validateTransactionDraft } from './validateDraft';
 import type { CreateTransactionInput, ValidationContext } from '../types';
 import type { IsoDate } from '@/core/types';
 
@@ -67,7 +67,7 @@ test('TC-F01-48: bốn trường cùng lỗi', () =>
 test('F01-EXTRA-01: thông báo tiếng Việt đi kèm mã lỗi', () => {
   const r = validateTransactionDraft({ ...baseDraft(), amount: null, categoryId: null }, baseCtx());
   assert.equal(r.amount?.message, 'Vui lòng nhập số tiền.');
-  assert.equal(r.categoryId?.message, 'Vui lòng chọn hạng mục.');
+  assert.equal(r.categoryId?.message, 'Vui lòng chọn danh mục.');
 });
 test('F01-EXTRA-02: tên thẻ sai được báo bằng mã TAG_NAME_*; ví dụ BR-F01-07 giữ cách viết đầu tiên', () => {
   assert.deepEqual(codes({ tagNames: ['a,b'] }), { tagNames: 'TAG_NAME_INVALID' });
@@ -81,4 +81,32 @@ test('F01-EXTRA-03: normalizeNote cắt đầu cuối, rỗng thành null', () =
   assert.equal(normalizeNote('  ăn phở  '), 'ăn phở');
   assert.equal(normalizeNote('   '), null);
   assert.equal(normalizeNote(null), null);
+});
+
+test('A1-01: canSubmitTransactionDraft trả true khi đủ trường bắt buộc và số tiền > 0', () => {
+  const d = baseDraft();
+  assert.equal(canSubmitTransactionDraft(d, '2026-11-26' as IsoDate), true);
+});
+
+test('A1-02: canSubmitTransactionDraft trả false khi số tiền null, 0, âm hoặc vượt giới hạn', () => {
+  const today = '2026-11-26' as IsoDate;
+  assert.equal(canSubmitTransactionDraft({ ...baseDraft(), amount: null }, today), false);
+  assert.equal(canSubmitTransactionDraft({ ...baseDraft(), amount: 0 }, today), false);
+  assert.equal(canSubmitTransactionDraft({ ...baseDraft(), amount: -1000 }, today), false);
+  assert.equal(canSubmitTransactionDraft({ ...baseDraft(), amount: 100_000_000_000 }, today), false);
+});
+
+test('A1-03: canSubmitTransactionDraft trả false khi thiếu danh mục hoặc nguồn tiền', () => {
+  const today = '2026-11-26' as IsoDate;
+  assert.equal(canSubmitTransactionDraft({ ...baseDraft(), categoryId: null }, today), false);
+  assert.equal(canSubmitTransactionDraft({ ...baseDraft(), categoryId: '' }, today), false);
+  assert.equal(canSubmitTransactionDraft({ ...baseDraft(), walletId: null }, today), false);
+  assert.equal(canSubmitTransactionDraft({ ...baseDraft(), walletId: '' }, today), false);
+});
+
+test('A1-04: canSubmitTransactionDraft trả false khi ngày giao dịch không hợp lệ hoặc sau hôm nay', () => {
+  const today = '2026-11-26' as IsoDate;
+  assert.equal(canSubmitTransactionDraft({ ...baseDraft(), occurredOn: 'invalid' }, today), false);
+  assert.equal(canSubmitTransactionDraft({ ...baseDraft(), occurredOn: '2026-11-27' }, today), false);
+  assert.equal(canSubmitTransactionDraft({ ...baseDraft(), occurredOn: '1999-12-31' }, today), false);
 });

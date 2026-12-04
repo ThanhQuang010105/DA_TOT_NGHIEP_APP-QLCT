@@ -30,7 +30,7 @@ const GROUPS: { title: string; items: MenuItem[] }[] = [
   {
     title: 'Phân loại sổ thu chi',
     items: [
-      { label: 'Hạng mục', sub: 'Tuỳ chỉnh nhóm chi tiêu & thu nhập', icon: 'category', color: colors.primaryStrong, href: '/settings/categories' },
+      { label: 'Danh mục', sub: 'Tuỳ chỉnh nhóm chi tiêu & thu nhập', icon: 'category', color: colors.primaryStrong, href: '/settings/categories' },
       { label: 'Thẻ', sub: 'Gắn nhãn #tag linh hoạt cho giao dịch', icon: 'sell', color: colors.tertiaryContainer, href: '/settings/tags' },
     ],
   },
