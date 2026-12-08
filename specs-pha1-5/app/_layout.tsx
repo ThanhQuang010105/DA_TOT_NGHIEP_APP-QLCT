@@ -340,7 +340,11 @@ function StartupGate({ services }: { services: AppServices }) {
         if (!session) return;
         const ok = await services.onboarding.isOnboarded();
         if (!ok) return;
-        router.push(target.type === 'budget' ? '/(tabs)/budgets' : '/recurring');
+        if (target.type === 'budget') {
+          router.push({ pathname: '/(tabs)/budgets', params: { budgetId: target.budgetId } });
+        } else {
+          router.push('/recurring');
+        }
       })();
     });
 

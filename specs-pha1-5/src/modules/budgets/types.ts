@@ -82,7 +82,8 @@ export interface BudgetRepo {
 
 export interface BudgetServiceDeps {
   repo: BudgetRepo;
-  transactions: Pick<TransactionsApi, 'getCategory' | 'sumExpenseForCategory'>;
+  transactions: Pick<TransactionsApi, 'getCategory' | 'sumExpenseForCategory'> &
+    Partial<Pick<TransactionsApi, 'listCategories' | 'sumByCategory'>>;
   notifier: BudgetNotifier;
   settings: SettingsStore;
   clock: Clock;

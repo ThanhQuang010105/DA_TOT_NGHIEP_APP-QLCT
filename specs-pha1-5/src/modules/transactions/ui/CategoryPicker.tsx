@@ -16,10 +16,12 @@ export function CategoryPicker(props: {
   categories: Category[];
   value: string | null;
   onChange: (id: string) => void;
+  disabledIds?: readonly string[];
   testID?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
+  const disabledSet = new Set(props.disabledIds ?? []);
   const sorted = [...props.categories];
   const head = sorted.slice(0, 5);
   const picked = sorted.find((c) => c.id === props.value);
@@ -37,14 +39,16 @@ export function CategoryPicker(props: {
     <View testID={props.testID ?? 'category-picker-root'}>
       <View style={styles.tiles}>
         {shown.map((c) => {
-          const on = c.id === props.value;
+          const disabled = disabledSet.has(c.id);
+          const on = !disabled && c.id === props.value;
           return (
             <Pressable
               key={c.id}
+              disabled={disabled}
               accessibilityRole="button"
-              accessibilityState={{ selected: on }}
-              onPress={() => props.onChange(c.id)}
-              style={[styles.tile, on && styles.tileOn]}
+              accessibilityState={{ selected: on, disabled }}
+              onPress={() => !disabled && props.onChange(c.id)}
+              style={[styles.tile, on && styles.tileOn, disabled && styles.tileDisabled]}
               testID={`category-picker-${c.id}`}
             >
               <IconBadge icon={categoryIcon(c.icon)} color={c.color} size={36} />
@@ -85,13 +89,16 @@ export function CategoryPicker(props: {
         <ScrollView style={{ maxHeight: 380 }}>
           <View style={styles.grid}>
             {filtered.map((c) => {
-              const on = c.id === props.value;
+              const disabled = disabledSet.has(c.id);
+              const on = !disabled && c.id === props.value;
               return (
                 <Pressable
                   key={c.id}
+                  disabled={disabled}
                   accessibilityRole="button"
-                  onPress={() => pick(c.id)}
-                  style={[styles.cell, on && styles.cellOn]}
+                  accessibilityState={{ selected: on, disabled }}
+                  onPress={() => !disabled && pick(c.id)}
+                  style={[styles.cell, on && styles.cellOn, disabled && styles.tileDisabled]}
                   testID={`category-sheet-${c.id}`}
                 >
                   <IconBadge icon={categoryIcon(c.icon)} color={c.color} size={42} />
@@ -127,6 +134,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.secondaryContainer,
     borderColor: colors.primary,
   },
+  tileDisabled: { opacity: 0.4 },
   moreIcon: {
     width: 36,
     height: 36,
