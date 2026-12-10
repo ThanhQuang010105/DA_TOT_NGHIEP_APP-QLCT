@@ -1,4 +1,4 @@
-// Cửa chung của module `reports` (không có tầng data: số liệu lấy qua TransactionsApi). `ui` thêm ở T31.
+// Cửa chung của module `reports` (không có tầng data: số liệu lấy qua TransactionsApi).
 export type {
   Bar,
   CategorySlice,
@@ -11,3 +11,14 @@ export type {
 export { createReportService } from './logic/reportService';
 export { buildBars, segmentsOf } from './logic/buildBars';
 export { buildSlices } from './logic/buildSlices';
+export {
+  MAX_DONUT_SLICES,
+  buildDonutParts,
+  buildDrilldownFilter,
+  clampReportAnchor,
+  formatBarAxisLabel,
+  formatBarTooltipRange,
+  formatPeriodRangeLabel,
+  stepReportAnchor,
+} from './logic/reportPresentation';
+export type { DonutPart } from './logic/reportPresentation';

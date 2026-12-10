@@ -49,9 +49,11 @@ export function createTagRepo(db: SqlDb): TagRepo {
       return r ? toTag(r) : null;
     },
 
-    async rename(id, name, nameKey) {
+    async rename(id, name, nameKey, updatedAt) {
       try {
-        const res = await db.runAsync('UPDATE tags SET name = ?, name_key = ? WHERE id = ?', [name, nameKey, id]);
+        const res = updatedAt
+          ? await db.runAsync('UPDATE tags SET name = ?, name_key = ?, updated_at = ? WHERE id = ?', [name, nameKey, updatedAt, id])
+          : await db.runAsync('UPDATE tags SET name = ?, name_key = ? WHERE id = ?', [name, nameKey, id]);
         return res.changes > 0;
       } catch (e) {
         if (isUniqueViolation(e, 'tags.name_key')) throw new DomainError('TAG_NAME_TAKEN', e);

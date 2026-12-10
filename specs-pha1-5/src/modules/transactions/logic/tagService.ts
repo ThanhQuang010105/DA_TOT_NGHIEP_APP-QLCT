@@ -10,7 +10,7 @@ const fail = (code: string): Result<never> => ({
   error: { code, message: t(`error.${code}` as ViKey) },
 });
 
-export function createTagService({ repo }: TagServiceDeps): TagService {
+export function createTagService({ repo, clock }: TagServiceDeps): TagService {
   const byName = (a: TagWithCount, b: TagWithCount) => compareNamesVi(a.name, b.name);
 
   return {
@@ -38,7 +38,7 @@ export function createTagService({ repo }: TagServiceDeps): TagService {
       const nameKey = normalizeNameKey(name);
       const other = await repo.findByNameKey(nameKey);
       if (other && other.id !== id) return fail('TAG_NAME_TAKEN'); // không gộp tự động (BR-F02-10)
-      if (!(await repo.rename(id, name, nameKey))) return fail('TAG_NOT_FOUND');
+      if (!(await repo.rename(id, name, nameKey, clock?.now()))) return fail('TAG_NOT_FOUND');
       return ok((await repo.findById(id))!);
     },
 
