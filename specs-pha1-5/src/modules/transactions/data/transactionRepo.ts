@@ -55,13 +55,13 @@ export function createTransactionRepo(db: SqlDb): TransactionRepo {
     for (const tag of tags) {
       // ON CONFLICT DO NOTHING (không dùng INSERT OR IGNORE: nó nuốt cả lỗi CHECK).
       await db.runAsync(
-        'INSERT INTO tags (id, name, name_key, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(name_key) DO NOTHING',
-        [tag.id, tag.name, tag.nameKey, createdAt],
+        'INSERT INTO tags (id, name, name_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(name_key) DO NOTHING',
+        [tag.id, tag.name, tag.nameKey, createdAt, createdAt],
       );
       const real = await db.getFirstAsync<{ id: string }>('SELECT id FROM tags WHERE name_key = ?', [tag.nameKey]);
       await db.runAsync(
-        'INSERT INTO transaction_tags (transaction_id, tag_id) VALUES (?, ?) ON CONFLICT DO NOTHING',
-        [transactionId, real!.id],
+        'INSERT INTO transaction_tags (transaction_id, tag_id, updated_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
+        [transactionId, real!.id, createdAt],
       );
     }
   }

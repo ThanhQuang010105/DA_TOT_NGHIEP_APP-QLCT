@@ -131,7 +131,7 @@ export function composeApp(deps: CompositionDeps): AppServices {
     onChanged,
   });
   const categories = createCategoryService({ repo: categoryRepo, clock });
-  const tags = createTagService({ repo: tagRepo });
+  const tags = createTagService({ repo: tagRepo, clock });
   const transfers = createTransferService({ repo: txRepo, wallets, clock, newId: ids, onChanged });
   const balances = createBalanceService({ repo: txRepo, wallets });
   const transactionsApi = createTransactionsApi({

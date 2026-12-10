@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTagService } from './tagService';
-import { FIXED_NOW, FakeTagRepo, type FakeTagRow } from '@/test-support/fakes';
+import { FIXED_NOW, FakeTagRepo, clockAt, type FakeTagRow } from '@/test-support/fakes';
 import type { AppError, Result } from '@/core/types';
 
 const tag = (id: string, name: string, usageCount: number): FakeTagRow => ({
@@ -82,4 +82,12 @@ test('F02-EXTRA-04: rename tên quá dài và tên chứa dấu phẩy', async (
   const { svc } = setup();
   assert.equal(errOf(await svc.rename('g_choi', 'a'.repeat(21))).code, 'TAG_NAME_TOO_LONG');
   assert.equal(errOf(await svc.rename('g_choi', 'a,b')).code, 'TAG_NAME_INVALID');
+});
+test('F02-EXTRA-05: rename truyền updatedAt từ clock để đồng bộ LWW', async () => {
+  const later = '2026-11-28T05:00:00.000Z';
+  const repo = new FakeTagRepo([tag('g_choi', 'đi chơi', 2)]);
+  const svc = createTagService({ repo, clock: clockAt(later) });
+  valOf(await svc.rename('g_choi', 'Đi chơi'));
+  assert.equal(repo.renameCalls.length, 1);
+  assert.equal(repo.renameCalls[0].updatedAt, later);
 });

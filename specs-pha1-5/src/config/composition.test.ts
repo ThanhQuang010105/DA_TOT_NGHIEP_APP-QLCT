@@ -7,7 +7,9 @@ import { fixedClock } from '@/test-support/fakes';
 import { openMigratedMemoryDb } from '@/test-support/sqlite';
 import type { BudgetNotice } from '@/modules/budgets';
 import type { ReminderPlan } from '@/modules/recurring';
-import type { IdGenerator, IsoDate, Result } from '@/core/types';
+import { buildDrilldownFilter } from '@/modules/reports';
+import type { TransactionCursor, TransactionFilter, TransactionPage } from '@/modules/transactions';
+import type { IdGenerator, IsoDate, ReportPeriod, Result } from '@/core/types';
 
 const D = (s: string) => s as IsoDate;
 const valOf = <T,>(r: Result<T>): T => {
@@ -192,4 +194,48 @@ test('INTEG-04: onboarding ghi ví + ví mặc định + onboarded trong một g
   valOf(await app.onboarding.complete({ id: 'w2', name: 'Khác', initialBalance: 0 }));
   assert.equal((await app.wallets.listAllWallets()).length, 1);
   assert.equal(await app.onboarding.isOnboarded(), true);
+});
+
+test('INTEG-F05-01: số liệu báo cáo Tuần/Tháng/Năm khớp từng đồng với tổng danh sách giao dịch lọc cùng điều kiện (REQ-F05-07)', async () => {
+  const { app } = await setup();
+  // Dữ liệu đa dạng gồm thu, chi, nhiều danh mục (có danh mục sẽ lưu trữ), chuyển ví và giao dịch xóa mềm
+  valOf(await app.transactions.create({ ...expense('inc1', 15_000_000, '2026-11-05', 'cat_salary', 'w_mb'), kind: 'income' }));
+  valOf(await app.transactions.create({ ...expense('inc2', 2_000_000, '2026-11-18', 'cat_salary', 'w_mb'), kind: 'income' }));
+  valOf(await app.transactions.create(expense('e1', 1_000_000, '2026-11-02', 'cat_food', 'w_cash')));
+  valOf(await app.transactions.create(expense('e2', 1_400_000, '2026-11-26', 'cat_food', 'w_cash')));
+  valOf(await app.transactions.create(expense('e3', 300_000, '2026-11-10', 'cat_transport', 'w_cash')));
+  valOf(await app.transactions.create(expense('e4', 700_000, '2026-11-21', 'cat_entertainment', 'w_cash')));
+  valOf(await app.transactions.create(expense('e5', 500_000, '2026-11-12', 'cat_utilities', 'w_mb')));
+  valOf(await app.transactions.create(expense('e_del', 999_999, '2026-11-15', 'cat_food', 'w_cash')));
+  valOf(await app.transactions.remove('e_del'));
+  valOf(await app.transfers.create({ id: 'p_nov', fromWalletId: 'w_mb', toWalletId: 'w_cash', amount: 1_000_000, occurredOn: '2026-11-12', note: null }));
+  // Lưu trữ Giải trí: vẫn phải xuất hiện ở báo cáo và khớp danh sách lọc (BR-F05-12)
+  valOf(await app.categories.archive('cat_entertainment'));
+
+  const sumFiltered = async (filter: TransactionFilter): Promise<number> => {
+    let total = 0;
+    let cursor: TransactionCursor | null = null;
+    do {
+      const page: TransactionPage = valOf(await app.transactions.list(filter, cursor, 2));
+      for (const it of page.items) total += it.transaction.amount;
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+    return total;
+  };
+
+  for (const period of ['week', 'month', 'year'] as ReportPeriod[]) {
+    const report = valOf(await app.reports.getReport({ period, anchor: D('2026-11-26') }));
+    assert.equal(await sumFiltered(buildDrilldownFilter(report.range, { kind: 'expense' })), report.totals.expense);
+    assert.equal(await sumFiltered(buildDrilldownFilter(report.range, { kind: 'income' })), report.totals.income);
+    for (const s of report.expenseSlices) {
+      assert.equal(await sumFiltered(buildDrilldownFilter(report.range, { kind: 'expense', categoryId: s.categoryId })), s.total);
+    }
+    for (const s of report.incomeSlices) {
+      assert.equal(await sumFiltered(buildDrilldownFilter(report.range, { kind: 'income', categoryId: s.categoryId })), s.total);
+    }
+    for (const b of report.bars) {
+      assert.equal(await sumFiltered(buildDrilldownFilter({ from: b.from, to: b.to }, { kind: 'expense' })), b.expense);
+      assert.equal(await sumFiltered(buildDrilldownFilter({ from: b.from, to: b.to }, { kind: 'income' })), b.income);
+    }
+  }
 });
