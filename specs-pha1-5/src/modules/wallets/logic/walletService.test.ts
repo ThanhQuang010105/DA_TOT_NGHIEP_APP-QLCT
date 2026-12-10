@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { DomainError } from '@/core/errors';
 import { createWalletService } from './walletService';
 import { FIXED_NOW, FakeSettings, FakeWalletRepo, baseWallets, fixedClock, makeWallet } from '@/test-support/fakes';
 import type { Result } from '@/core/types';
@@ -171,4 +172,28 @@ test('WALLET-EXTRA-01: getDefaultWalletId trả null khi không còn ví nào đ
   const repo = new FakeWalletRepo([old()]);
   const svc = createWalletService({ repo, settings: new FakeSettings(), clock: fixedClock });
   assert.equal(await svc.getDefaultWalletId(), null);
+});
+
+test('WALLET-EXTRA-02: update ánh xạ lỗi trùng tên phát sinh sau bước kiểm tra', async () => {
+  const { svc, repo } = setup();
+  repo.update = async () => { throw new DomainError('WALLET_NAME_TAKEN'); };
+  const error = errOf(await svc.update('w_cash', upd));
+  assert.equal(error.code, 'VALIDATION_FAILED');
+  assert.equal(error.fields?.name.code, 'WALLET_NAME_TAKEN');
+});
+
+test('WALLET-EXTRA-03: archive bị DB chặn ví cuối cùng giữ nguyên ví mặc định', async () => {
+  const { svc, repo, settings } = setup();
+  repo.setArchived = async () => { throw new DomainError('WALLET_LAST_ACTIVE'); };
+  assert.equal(errOf(await svc.archive('w_mb')).code, 'WALLET_LAST_ACTIVE');
+  assert.equal(await settings.get('default_wallet_id'), 'w_mb');
+  assert.equal(settings.setCalls.length, 0);
+});
+
+test('WALLET-EXTRA-04: archive hoặc restore ví mất trong lúc xử lý trả WALLET_NOT_FOUND', async () => {
+  const { svc, repo, settings } = setup({ extra: [old()] });
+  repo.setArchived = async () => false;
+  assert.equal(errOf(await svc.archive('w_mb')).code, 'WALLET_NOT_FOUND');
+  assert.equal(errOf(await svc.restore('w_old')).code, 'WALLET_NOT_FOUND');
+  assert.equal(settings.setCalls.length, 0);
 });

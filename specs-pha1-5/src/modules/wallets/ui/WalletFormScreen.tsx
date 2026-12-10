@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Switch, Text, View } from 'react-native';
-import { t } from '@/core/i18n/vi';
+import { t, tf } from '@/core/i18n/vi';
 import { formatVnd } from '@/core/money';
 import type { AppError, WalletType } from '@/core/types';
 import { DEFAULT_WALLET_COLOR } from '@/core/wallet';
@@ -15,9 +15,9 @@ import {
 import type { Wallet, WalletService } from '../types';
 
 const TYPES: { value: WalletType; label: string }[] = [
-  { value: 'cash', label: 'Tiền mặt' },
-  { value: 'bank', label: 'Ngân hàng' },
-  { value: 'e_wallet', label: 'Ví điện tử' },
+  { value: 'cash', label: t('wallet.type.cash') },
+  { value: 'bank', label: t('wallet.type.bank') },
+  { value: 'e_wallet', label: t('wallet.type.e_wallet') },
 ];
 
 /** SCR-32: thêm / sửa ví. `id === 'new'` là thêm. `loadBalance` cấp số dư hiện tại cho hộp xác nhận lưu trữ. */
@@ -38,12 +38,12 @@ export function WalletFormScreen(props: {
     };
   }, [props.id]);
   return (
-    <Async state={state} onRetry={reload} errorMessage="Không tải được ví.">
+    <Async state={state} onRetry={reload} errorMessage={t('wallet.loadError')}>
       {(d) =>
         !isNew && !d.wallet ? (
           <Missing />
         ) : (
-          <Form {...props} isNew={isNew} wallet={d.wallet} isDefault={d.isDefault} activeCount={d.activeCount} />
+          <Form key={props.id} {...props} isNew={isNew} wallet={d.wallet} isDefault={d.isDefault} activeCount={d.activeCount} />
         )
       }
     </Async>
@@ -71,7 +71,9 @@ function Form(props: {
   const snackbar = useSnackbar();
   const w = props.wallet;
   const readOnly = !!w?.archivedAt;
-  const id = useRef(w?.id ?? props.newId()).current;
+  const [id] = useState(() => w?.id ?? props.newId());
+  const savedWallet = useRef(w);
+  const operation = useRef(false);
   const [name, setName] = useState(w?.name ?? '');
   const [type, setType] = useState<WalletType>(w?.type ?? 'cash');
   const [balance, setBalance] = useState<number | null>(w ? w.initialBalance : 0);
@@ -88,57 +90,97 @@ function Form(props: {
   };
 
   const save = async () => {
-    if (busy) return;
+    if (operation.current || readOnly) return;
+    operation.current = true;
     setBusy(true);
     setError(null);
     try {
       const input = { name, type, initialBalance: balance, color };
-      const r = w ? await props.wallets.update(w.id, input) : await props.wallets.create({ id, ...input });
+      const saved = savedWallet.current;
+      const r = saved ? await props.wallets.update(saved.id, input) : await props.wallets.create({ id, ...input });
       if (!r.ok) return void setError(r.error);
-      if (asDefault && !props.isDefault) await props.wallets.setDefault(r.value.id);
-      setDirty(false);
+      savedWallet.current = r.value;
       notifyDataChanged();
-      snackbar.show({ message: w ? 'Đã lưu thay đổi' : 'Đã thêm ví' });
+      if (asDefault && !props.isDefault) {
+        // Ví đã lưu thành công vẫn cần làm mới và cho phép thử lại khi bước đặt mặc định lỗi.
+        try {
+          const result = await props.wallets.setDefault(r.value.id);
+          if (!result.ok) return void setError(result.error);
+          notifyDataChanged();
+        } catch {
+          return void setError({ code: 'SAVE_ERROR', message: t('wallet.defaultError') });
+        }
+      }
+      setDirty(false);
+      snackbar.show({ message: t(props.isNew ? 'wallet.created' : 'wallet.updated') });
       router.back();
     } catch {
-      setError({ code: 'SAVE_ERROR', message: 'Không lưu được ví. Vui lòng thử lại.' });
+      setError({ code: 'SAVE_ERROR', message: t('wallet.saveError') });
     } finally {
+      operation.current = false;
       setBusy(false);
     }
   };
 
   const confirmArchive = async () => {
-    if (!w) return;
+    if (!w || operation.current) return;
+    operation.current = true;
+    setBusy(true);
+    setError(null);
     try {
       setArchiveBal(await props.loadBalance(w.id));
     } catch {
-      setArchiveBal(w.initialBalance);
+      setError({ code: 'LOAD_ERROR', message: t('wallet.balanceLoadError') });
+    } finally {
+      operation.current = false;
+      setBusy(false);
     }
   };
   const doArchive = async () => {
-    if (!w) return;
+    if (!w || operation.current) return;
+    operation.current = true;
+    setBusy(true);
+    setError(null);
     setArchiveBal(null);
-    const r = await props.wallets.archive(w.id);
-    if (!r.ok) return void setError(r.error);
-    setDirty(false);
-    notifyDataChanged();
-    snackbar.show({ message: 'Đã lưu trữ ví' });
-    router.back();
+    try {
+      const r = await props.wallets.archive(w.id);
+      if (!r.ok) return void setError(r.error);
+      setDirty(false);
+      notifyDataChanged();
+      snackbar.show({ message: t('wallet.archived') });
+      router.back();
+    } catch {
+      notifyDataChanged();
+      setError({ code: 'SAVE_ERROR', message: t('wallet.actionError') });
+    } finally {
+      operation.current = false;
+      setBusy(false);
+    }
   };
   const restore = async () => {
-    if (!w) return;
-    const r = await props.wallets.restore(w.id);
-    if (!r.ok) return void setError(r.error);
-    notifyDataChanged();
-    snackbar.show({ message: 'Đã khôi phục ví' });
-    router.back();
+    if (!w || operation.current) return;
+    operation.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await props.wallets.restore(w.id);
+      if (!r.ok) return void setError(r.error);
+      notifyDataChanged();
+      snackbar.show({ message: t('wallet.restored') });
+      router.back();
+    } catch {
+      setError({ code: 'SAVE_ERROR', message: t('wallet.actionError') });
+    } finally {
+      operation.current = false;
+      setBusy(false);
+    }
   };
 
   return (
     <Screen
       footer={
         readOnly ? (
-          <Button testID="wallet-restore" label="Khôi phục ví" onPress={restore} />
+          <Button testID="wallet-restore" label={t('wallet.restore')} onPress={restore} disabled={busy} />
         ) : (
           <Button testID="wallet-save" label={t('common.save')} onPress={save} disabled={busy} />
         )
@@ -146,28 +188,29 @@ function Form(props: {
     >
       {guard}
       {topMsg(error) ? <Banner tone="danger" text={topMsg(error)!} testID="wallet-form-error" /> : null}
-      {readOnly ? <Banner tone="warning" text="Ví đã lưu trữ. Hãy khôi phục ví trước khi chỉnh sửa thông tin." /> : null}
+      {readOnly ? <Banner tone="warning" text={t('wallet.readOnly')} /> : null}
 
       <Card>
-        <TextField testID="wallet-name" label="Tên ví" value={name} onChangeText={touch(setName)} maxLength={40} counterFrom={25} editable={!readOnly} error={fieldMsg(error, 'name')} />
-        <Text style={styles.label}>Loại ví</Text>
-        <Segmented options={TYPES} value={type} onChange={touch(setType)} disabled={readOnly} testID="wallet-type" />
+        <TextField testID="wallet-name" label={t('wallet.name')} value={name} onChangeText={touch(setName)} maxLength={40} counterFrom={25} editable={!readOnly && !busy} error={fieldMsg(error, 'name')} />
+        <Text style={styles.label}>{t('wallet.type')}</Text>
+        <Segmented options={TYPES} value={type} onChange={touch(setType)} disabled={readOnly || busy} testID="wallet-type" />
         {fieldMsg(error, 'type') ? <Text style={styles.err}>{fieldMsg(error, 'type')}</Text> : null}
 
-        <MoneyInput testID="wallet-balance" label="Số dư ban đầu" value={balance} onChange={touch(setBalance)} error={fieldMsg(error, 'initialBalance')} />
-        {!props.isNew ? <Text style={styles.note}>Thay đổi số dư ban đầu sẽ cập nhật số dư hiện tại tương ứng.</Text> : null}
+        <MoneyInput testID="wallet-balance" label={t('wallet.initialBalance')} value={balance} onChange={touch(setBalance)} editable={!readOnly && !busy} error={fieldMsg(error, 'initialBalance')} />
+        {!props.isNew ? <Text style={styles.note}>{t('wallet.balanceChangeHint')}</Text> : null}
 
-        <ColorPicker label="Màu nhận diện" value={color} onChange={touch(setColor)} disabled={readOnly} error={fieldMsg(error, 'color')} />
+        <ColorPicker label={t('wallet.color')} value={color} onChange={touch(setColor)} disabled={readOnly || busy} error={fieldMsg(error, 'color')} />
 
         {!readOnly && !props.isDefault ? (
           <View style={styles.switchRow}>
             <View style={{ flex: 1, paddingRight: 12 }}>
-              <Text style={styles.switchTitle}>Đặt làm ví mặc định</Text>
-              <Text style={styles.switchSub}>Tự động chọn sẵn khi ghi giao dịch mới</Text>
+              <Text style={styles.switchTitle}>{t('wallet.setDefault')}</Text>
+              <Text style={styles.switchSub}>{t('wallet.defaultHint')}</Text>
             </View>
             <Switch
               testID="wallet-default"
               value={asDefault}
+              disabled={busy}
               trackColor={{ false: colors.surfaceContainerHigh, true: colors.onPrimaryContainer }}
               thumbColor={asDefault ? colors.primary : colors.surface}
               onValueChange={touch(setAsDefault)}
@@ -177,14 +220,14 @@ function Form(props: {
       </Card>
 
       {!props.isNew && !readOnly && props.activeCount > 1 ? (
-        <Button testID="wallet-archive" variant="danger" label="Lưu trữ ví này" onPress={confirmArchive} />
+        <Button testID="wallet-archive" variant="danger" label={t('wallet.archive')} onPress={confirmArchive} disabled={busy} />
       ) : null}
 
       <ConfirmDialog
         visible={archiveBal !== null}
-        title="Lưu trữ ví?"
-        body={`Ví này còn số dư ${formatVnd(archiveBal ?? 0)}. Sau khi lưu trữ, số dư không còn tính vào tổng tài sản.`}
-        confirmLabel="Lưu trữ"
+        title={t('wallet.archiveTitle')}
+        body={tf('wallet.archiveBody', { amount: formatVnd(archiveBal ?? 0) })}
+        confirmLabel={t('wallet.archiveConfirm')}
         cancelLabel={t('common.cancel')}
         destructive
         onCancel={() => setArchiveBal(null)}
