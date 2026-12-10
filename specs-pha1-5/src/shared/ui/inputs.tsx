@@ -17,6 +17,7 @@ export function MoneyInput(props: {
   onChange: (value: number | null) => void;
   error?: string;
   testID?: string;
+  editable?: boolean;
   /** Kiểu "hero": số lớn giữa thẻ, nhãn viết hoa nhỏ phía trên, tô màu theo loại giao dịch. */
   hero?: { color: string; sign?: string };
 }) {
@@ -29,6 +30,7 @@ export function MoneyInput(props: {
         <View style={styles.heroRow}>
           {props.hero.sign ? <Text style={[styles.heroSign, { color: props.hero.color }]}>{props.hero.sign}</Text> : null}
           <TextInput
+            editable={props.editable ?? true}
             testID={`${id}-amount`}
             keyboardType="number-pad"
             value={digits}
@@ -51,6 +53,7 @@ export function MoneyInput(props: {
       <Text style={styles.label}>{props.label}</Text>
       <View style={[styles.inputWrap, props.error ? styles.inputError : null]}>
         <TextInput
+          editable={props.editable ?? true}
           testID={`${id}-amount`}
           keyboardType="number-pad"
           value={digits}

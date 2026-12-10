@@ -99,11 +99,15 @@ export function createWalletRepo(db: SqlDb): WalletRepo {
 
     async setArchived(id, archivedAt, updatedAt) {
       try {
-        const res = await db.runAsync('UPDATE wallets SET archived_at = ?, updated_at = ? WHERE id = ?', [
-          archivedAt,
-          updatedAt,
-          id,
-        ]);
+        // Kiểm tra ngay trong UPDATE để hai lần lưu trữ đồng thời vẫn giữ lại ít nhất một ví.
+        const res = await db.runAsync(
+          'UPDATE wallets SET archived_at = ?, updated_at = ? WHERE id = ? ' +
+            'AND (? IS NULL OR archived_at IS NOT NULL OR (SELECT COUNT(*) FROM wallets WHERE archived_at IS NULL) > 1)',
+          [archivedAt, updatedAt, id, archivedAt],
+        );
+        if (res.changes === 0 && archivedAt !== null && (await db.getFirstAsync('SELECT 1 FROM wallets WHERE id = ?', [id]))) {
+          throw new DomainError('WALLET_LAST_ACTIVE');
+        }
         return res.changes > 0;
       } catch (e) {
         if (isUniqueViolation(e, 'wallets.name_key')) throw new DomainError('WALLET_RESTORE_CONFLICT', e);
