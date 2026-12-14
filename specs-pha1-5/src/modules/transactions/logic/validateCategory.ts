@@ -1,7 +1,7 @@
 import { t, type ViKey } from '@/core/i18n/vi';
 import { isValidIconKey, normalizeColor } from '@/core/palette';
 import { normalizeDisplayName, normalizeNameKey, validateCategoryName } from '@/core/text';
-import type { FieldError } from '@/core/types';
+import type { FieldError, TransactionKind } from '@/core/types';
 import type { UpdateCategoryInput } from '../types';
 
 export interface CategoryFieldErrors {
@@ -32,4 +32,9 @@ export function validateCategoryDraft(d: UpdateCategoryInput): {
   if (Object.keys(errors).length > 0 || color === null) return { errors, value: null };
   const name = normalizeDisplayName(d.name);
   return { errors, value: { name, nameKey: normalizeNameKey(name), icon: d.icon, color } };
+}
+
+/** Chỉ giao dịch Chi hoặc Thu mới hỗ trợ đổi danh mục nhanh (AC-F02-11, BR-F02-14). */
+export function canQuickChangeCategory(kind: TransactionKind): boolean {
+  return kind === 'expense' || kind === 'income';
 }
