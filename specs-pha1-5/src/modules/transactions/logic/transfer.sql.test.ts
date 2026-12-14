@@ -7,6 +7,7 @@ import { openMigratedMemoryDb } from '@/test-support/sqlite';
 import { FakeSettings, fixedClock, makeTx, makeWallet } from '@/test-support/fakes';
 import { createTransactionRepo } from '../data/transactionRepo';
 import { createBalanceService } from './balanceService';
+import { createTransactionService } from './createTransactionService';
 import type { FlowTotals } from '../types';
 import type { IsoTimestamp, Vnd } from '@/core/types';
 
@@ -25,7 +26,15 @@ async function seed() {
   const inn = makeTx({ id: 'i1', kind: 'transfer_in', walletId: 'w_cash', ...common });
   assert.equal(await repo.createTransferPair(out, inn), 'created');
   const wallets = createWalletService({ repo: wrepo, settings: new FakeSettings(), clock: fixedClock });
-  return { db, repo, balances: createBalanceService({ repo, wallets }) };
+  const transactions = createTransactionService({
+    repo,
+    wallets,
+    settings: new FakeSettings(),
+    categories: { findById: async () => null, firstActive: async () => null },
+    clock: fixedClock,
+    newId: { next: () => { throw new Error('Không cần tạo ID khi xóa hoặc hoàn tác'); } },
+  });
+  return { db, repo, transactions, balances: createBalanceService({ repo, wallets }) };
 }
 const byWallet = (l: FlowTotals[]) => Object.fromEntries(l.map((f) => [f.walletId, [f.income, f.expense, f.transferIn, f.transferOut]]));
 const bal = async (b: ReturnType<typeof createBalanceService>) =>
@@ -42,7 +51,7 @@ test('TC-SQL-06: excludePairId rỗng/null/undefined trả đủ dòng; loại p
 });
 
 test('TC-SQL-08: số dư theo F03 §8.3 sau cả bốn việc, sau khi sửa và sau khi xóa mềm', async () => {
-  const { repo, balances } = await seed();
+  const { repo, balances, transactions } = await seed();
   assert.deepEqual(await bal(balances), { w_cash: 1_950_000, w_mb: 12_000_000 });
   assert.equal((await balances.getWalletBalances()).total, 13_950_000);
 
@@ -57,13 +66,16 @@ test('TC-SQL-08: số dư theo F03 §8.3 sau cả bốn việc, sau khi sửa v�
   assert.equal((await balances.getWalletBalances()).total, 13_950_000);
 
   // Xóa mềm cả cặp
-  await repo.setDeleted(['o1', 'i1'], at('14T00:00:00'), at('14T00:00:00'));
+  const removed = await transactions.remove('i1');
+  assert.ok(removed.ok);
+  assert.deepEqual(new Set(removed.value.removedIds), new Set(['o1', 'i1']));
   assert.deepEqual(await bal(balances), { w_cash: 950_000, w_mb: 13_000_000 });
   assert.equal((await balances.getWalletBalances()).total, 13_950_000);
 
   // Hoàn tác trở về trạng thái đã sửa
-  await repo.setDeleted(['o1', 'i1'], null, at('14T00:00:01'));
+  assert.ok((await transactions.restore(removed.value.removedIds)).ok);
   assert.deepEqual(await bal(balances), { w_cash: 2_450_000, w_mb: 11_500_000 });
+  assert.equal((await balances.getWalletBalances()).total, 13_950_000);
 });
 
 test('F03-SQL-01: chèn dòng transfer_out thứ hai cho cặp p1 bị ux_tx_transfer_pair chặn; createTransferPair trùng → duplicate, không để lại dòng', async () => {

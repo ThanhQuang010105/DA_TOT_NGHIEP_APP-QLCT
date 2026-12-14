@@ -124,7 +124,7 @@ export interface TagRepo {
   searchWithCount(nameKeyContains: string): Promise<TagWithCount[]>; // trả mọi thẻ khớp; logic sắp xếp và cắt 8
   findById(id: Id): Promise<Tag | null>;
   findByNameKey(nameKey: string): Promise<Tag | null>;
-  rename(id: Id, name: string, nameKey: string): Promise<boolean>;
+  rename(id: Id, name: string, nameKey: string, updatedAt?: IsoTimestamp): Promise<boolean>;
   countActiveUsage(id: Id): Promise<number>;
   remove(id: Id): Promise<boolean>; // xóa cứng; liên kết xóa theo (ON DELETE CASCADE)
 }
@@ -144,6 +144,7 @@ export interface CategoryService {
 
 export interface TagServiceDeps {
   repo: TagRepo;
+  clock?: Clock;
 }
 export interface TagService {
   list(): Promise<TagWithCount[]>; // theo BR-F02-16

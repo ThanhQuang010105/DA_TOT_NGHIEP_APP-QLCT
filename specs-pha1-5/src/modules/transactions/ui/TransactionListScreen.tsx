@@ -5,15 +5,17 @@ import { addMonthsClamped, endOfMonth, formatDate, startOfMonth } from '@/core/d
 import { t } from '@/core/i18n/vi';
 import { formatVnd } from '@/core/money';
 import type { IsoDate } from '@/core/types';
-import { subscribeDataChanged } from '@/shared/dataEvents';
+import { notifyDataChanged, subscribeDataChanged } from '@/shared/dataEvents';
 import type { LoadState } from '@/shared/hooks';
 import { Icon } from '@/shared/Icon';
 import { categoryIcon } from '@/shared/icons';
 import { colors, sizes, tabular } from '@/shared/theme';
-import { BottomSheet, Button, Chip, DateField, EmptyState, ErrorState, Fab, IconBadge, Skeleton, TabHeader } from '@/shared/ui';
+import { BottomSheet, Button, Chip, DateField, EmptyState, ErrorState, Fab, IconBadge, Skeleton, TabHeader, useSnackbar } from '@/shared/ui';
 import { groupByDate } from '../logic/groupByDate';
-import type { ListKind, TagWithCount, TransactionCursor, TransactionFilter, TransactionListItem, TransactionUi } from '../types';
+import { canQuickChangeCategory } from '../logic/validateCategory';
+import type { ListKind, TagWithCount, Transaction, TransactionCursor, TransactionFilter, TransactionListItem, TransactionUi } from '../types';
 import { CategoryPicker } from './CategoryPicker';
+import { CategoryPickerSheet } from './CategoryPickerSheet';
 import { loadRefData, type RefData } from './refData';
 
 type Row =
@@ -38,8 +40,12 @@ export function TransactionListScreen(props: {
 }) {
   const { ui } = props;
   const router = useRouter();
+  const snackbar = useSnackbar();
   const [filter, setFilter] = useState<TransactionFilter>(props.initialFilter ?? {});
   const [sheet, setSheet] = useState(false);
+  const [quickTarget, setQuickTarget] = useState<Transaction | null>(null);
+  const [quickBusy, setQuickBusy] = useState(false);
+  const [quickError, setQuickError] = useState<string | null>(null);
   const [state, setState] = useState<LoadState<{ items: TransactionListItem[]; cursor: TransactionCursor | null }>>({ status: 'loading' });
   const [ref, setRef] = useState<RefData | null>(null);
   const [moreBusy, setMoreBusy] = useState(false);
@@ -110,8 +116,38 @@ export function TransactionListScreen(props: {
   }
 
   const catById = new Map((ref?.categories ?? []).map((c) => [c.id, c]));
+  const tagById = new Map((ref?.tags ?? []).map((g) => [g.id, g]));
   const walletName = (id: string | null) => ref?.wallets.find((w) => w.id === id)?.name ?? '';
   const filtering = Object.keys(filter).length > 0;
+
+  const openQuickCategory = (tx: Transaction) => {
+    if (!canQuickChangeCategory(tx.kind)) return;
+    setQuickError(null);
+    setQuickTarget(tx);
+  };
+
+  const applyQuickCategory = async (categoryId: string) => {
+    if (!quickTarget || quickBusy) return;
+    const changed = quickTarget.categoryId !== categoryId;
+    setQuickBusy(true);
+    setQuickError(null);
+    try {
+      const r = await ui.transactions.changeCategory(quickTarget.id, categoryId);
+      if (!r.ok) {
+        setQuickError(r.error.message || t('category.picker.changeError'));
+        return;
+      }
+      setQuickTarget(null);
+      if (changed) {
+        notifyDataChanged();
+        snackbar.show({ message: t('category.picker.changeSuccess') });
+      }
+    } catch {
+      setQuickError(t('category.picker.changeError'));
+    } finally {
+      setQuickBusy(false);
+    }
+  };
 
   const renderItem = ({ item: row }: { item: Row }) => {
     if (row.type === 'header') {
@@ -170,6 +206,7 @@ export function TransactionListScreen(props: {
         testID={`tx-row-${tx.id}`}
         accessibilityRole="button"
         onPress={() => router.push(`/transactions/${tx.id}`)}
+        onLongPress={() => openQuickCategory(tx)}
         style={({ pressed }) => [...cardShape, pressed && styles.rowPressed]}
       >
         <IconBadge icon={categoryIcon(cat?.icon ?? 'ellipsis')} color={tx.kind === 'income' ? colors.income : cat?.color ?? colors.muted} />
@@ -189,7 +226,10 @@ export function TransactionListScreen(props: {
   if (filter.from || filter.to) chips.push({ label: `${filter.from ? formatDate(filter.from) : '…'} – ${filter.to ? formatDate(filter.to) : '…'}`, clear: () => setFilter({ ...filter, from: undefined, to: undefined }) });
   if (filter.walletId) chips.push({ label: walletName(filter.walletId), clear: () => setFilter({ ...filter, walletId: undefined }) });
   if (filter.categoryId) chips.push({ label: catById.get(filter.categoryId)?.name ?? 'Danh mục', clear: () => setFilter({ ...filter, categoryId: undefined }) });
-  if (filter.tagId) chips.push({ label: 'Thẻ', clear: () => setFilter({ ...filter, tagId: undefined }) });
+  if (filter.tagId) {
+    const tagName = tagById.get(filter.tagId)?.name;
+    chips.push({ label: tagName ? `#${tagName}` : t('tag.filter.fallback'), clear: () => setFilter({ ...filter, tagId: undefined }) });
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }} testID="transaction-list-root">
@@ -266,6 +306,21 @@ export function TransactionListScreen(props: {
           setSheet(false);
         }}
       />
+      <CategoryPickerSheet
+        visible={quickTarget !== null}
+        mode="change"
+        categories={(ref?.categories ?? []).filter((c) => !c.archivedAt && quickTarget !== null && c.kind === quickTarget.kind)}
+        selectedId={quickTarget?.categoryId ?? null}
+        busy={quickBusy}
+        error={quickError}
+        onSelect={(id) => void applyQuickCategory(id)}
+        onClose={() => {
+          if (!quickBusy) {
+            setQuickTarget(null);
+            setQuickError(null);
+          }
+        }}
+      />
     </View>
   );
 }
@@ -277,10 +332,17 @@ function FilterSheet(props: { visible: boolean; onClose: () => void; ui: Transac
   const [custom, setCustom] = useState(false);
   const [from, setFrom] = useState(String(props.value.from ?? ''));
   const [to, setTo] = useState(String(props.value.to ?? ''));
+  const thisMonth = { from: startOfMonth(today), to: today };
+  const prevStart = startOfMonth(addMonthsClamped(today, -1));
+  const prevMonth = { from: prevStart, to: endOfMonth(prevStart) };
+
   useEffect(() => {
     if (props.visible) {
       setF(props.value);
-      setCustom(false);
+      const isThisMonth = props.value.from === thisMonth.from && props.value.to === thisMonth.to;
+      const isPrevMonth = props.value.from === prevMonth.from && props.value.to === prevMonth.to;
+      const hasRange = Boolean(props.value.from || props.value.to);
+      setCustom(hasRange && !isThisMonth && !isPrevMonth);
       setFrom(String(props.value.from ?? ''));
       setTo(String(props.value.to ?? ''));
       props.ui.tags.list().then(setTags).catch(() => setTags([]));
@@ -293,9 +355,6 @@ function FilterSheet(props: { visible: boolean; onClose: () => void; ui: Transac
     const next = cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k];
     setF({ ...f, kinds: next.length ? next : undefined, ...(next.includes('transfer') ? { categoryId: undefined, tagId: undefined } : {}) });
   };
-  const thisMonth = { from: startOfMonth(today), to: today };
-  const prevStart = startOfMonth(addMonthsClamped(today, -1));
-  const prevMonth = { from: prevStart, to: endOfMonth(prevStart) };
   const rangeErr = custom && from && to && /^\d{4}-/.test(from) && /^\d{4}-/.test(to) && to < from ? 'Ngày kết thúc phải sau ngày bắt đầu.' : undefined;
   const apply = () => {
     if (rangeErr) return;

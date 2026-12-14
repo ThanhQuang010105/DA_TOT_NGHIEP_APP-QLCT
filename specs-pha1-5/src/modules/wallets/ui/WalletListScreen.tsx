@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { t } from '@/core/i18n/vi';
+import { t, tf } from '@/core/i18n/vi';
 import { formatVnd } from '@/core/money';
 import { useLoad } from '@/shared/hooks';
 import { walletTypeIcon } from '@/shared/icons';
@@ -16,8 +16,10 @@ export function WalletListScreen(props: { wallets: WalletService; loadBalances: 
   const router = useRouter();
   const [showArchived, setShowArchived] = useState(false);
   const { state, reload } = useLoad(async () => {
-    const [all, balances] = await Promise.all([props.wallets.listAllWallets(), props.loadBalances()]);
-    return { all, byId: Object.fromEntries(balances.items.map((i) => [i.walletId, i.balance])), total: balances.total };
+    const [all, balances, defaultId] = await Promise.all([
+      props.wallets.listAllWallets(), props.loadBalances(), props.wallets.getDefaultWalletId(),
+    ]);
+    return { all, byId: Object.fromEntries(balances.items.map((i) => [i.walletId, i.balance])), total: balances.total, defaultId };
   });
 
   return (
@@ -26,20 +28,20 @@ export function WalletListScreen(props: { wallets: WalletService; loadBalances: 
       footer={
         <View style={{ flexDirection: 'row', gap: 12 }}>
           <View style={{ flex: 1 }}>
-            <Button testID="wallets-add" label="+ Thêm ví" onPress={() => router.push('/wallets/edit/new')} />
+            <Button testID="wallets-add" label={t('wallet.addAction')} onPress={() => router.push('/wallets/edit/new')} />
           </View>
           <View style={{ flex: 1 }}>
-            <Button testID="wallets-transfer" variant="secondary" label="Chuyển tiền" onPress={() => router.push('/transfer/new')} />
+            <Button testID="wallets-transfer" variant="secondary" label={t('wallet.transfer')} onPress={() => router.push('/transfer/new')} />
           </View>
         </View>
       }
     >
-      <Async state={state} onRetry={reload} errorMessage="Không tải được danh sách ví.">
-        {({ all, byId, total }) => {
+      <Async state={state} onRetry={reload} errorMessage={t('wallet.listLoadError')}>
+        {({ all, byId, total, defaultId }) => {
           const active = all.filter((w) => !w.archivedAt);
           const archived = all.filter((w) => w.archivedAt);
           if (all.length === 0) {
-            return <EmptyState icon="account-balance-wallet" message="Chưa có ví nào." actionLabel="Thêm ví" onAction={() => router.push('/wallets/edit/new')} />;
+            return <EmptyState icon="account-balance-wallet" message={t('wallet.empty')} actionLabel={t('wallet.add')} onAction={() => router.push('/wallets/edit/new')} />;
           }
           const row = (w: Wallet) => {
             const bal = byId[w.id] ?? w.initialBalance;
@@ -48,9 +50,13 @@ export function WalletListScreen(props: { wallets: WalletService; loadBalances: 
                 key={w.id}
                 testID={`wallet-row-${w.id}`}
                 title={w.name}
-                subtitle={bal < 0 ? `${t(TYPE_LABEL[w.type])} · Số dư sổ ghi chép đang âm` : t(TYPE_LABEL[w.type])}
+                subtitle={[
+                  t(TYPE_LABEL[w.type]),
+                  w.id === defaultId ? t('wallet.default') : null,
+                  bal < 0 ? t('wallet.negativeHint') : null,
+                ].filter(Boolean).join(' · ')}
                 left={<IconBadge icon={walletTypeIcon(w.type)} color={w.color} />}
-                right={<Text style={[styles.amount, bal < 0 && { color: colors.danger }]} numberOfLines={1}>{formatVnd(bal)}</Text>}
+                right={<Text style={[styles.amount, bal < 0 && { color: colors.danger }]} numberOfLines={1} adjustsFontSizeToFit>{formatVnd(bal)}</Text>}
                 chevron
                 onPress={() => router.push(w.archivedAt ? `/wallets/edit/${w.id}` : `/wallets/${w.id}`)}
               />
@@ -59,7 +65,7 @@ export function WalletListScreen(props: { wallets: WalletService; loadBalances: 
           return (
             <View style={{ gap: 12 }}>
               <View style={styles.totalCard} testID="wallets-total">
-                <Text style={styles.totalLabel}>TỔNG SỐ DƯ CÁC VÍ ĐANG DÙNG</Text>
+                <Text style={styles.totalLabel}>{t('wallet.totalLabel')}</Text>
                 <Text
                   style={[styles.totalValue, total < 0 && { color: colors.errorContainer }]}
                   numberOfLines={1}
@@ -68,17 +74,17 @@ export function WalletListScreen(props: { wallets: WalletService; loadBalances: 
                 >
                   {formatVnd(total)}
                 </Text>
-                <Text style={styles.totalCount}>{`${active.length} ví đang hoạt động`}</Text>
+                <Text style={styles.totalCount}>{tf('wallet.activeCount', { count: active.length })}</Text>
               </View>
 
-              <SectionHeader title="Ví đang hoạt động" />
+              <SectionHeader title={t('wallet.active')} />
               <View style={styles.list}>{active.map(row)}</View>
 
               {archived.length > 0 ? (
                 <View style={{ gap: 6 }}>
                   <SectionHeader
-                    title={`Đã lưu trữ (${archived.length})`}
-                    actionLabel={showArchived ? 'Thu gọn' : 'Mở'}
+                    title={tf('wallet.archivedCount', { count: archived.length })}
+                    actionLabel={t(showArchived ? 'wallet.collapse' : 'wallet.expand')}
                     onAction={() => setShowArchived((v) => !v)}
                   />
                   {showArchived ? <View style={styles.list}>{archived.map(row)}</View> : null}
