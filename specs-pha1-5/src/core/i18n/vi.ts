@@ -20,6 +20,25 @@ export const vi = {
   'common.unknownError': 'Đã có lỗi xảy ra.',
   'empty.default': 'Chưa có dữ liệu.',
 
+  'transfer.needTwoWallets': 'Bạn cần ít nhất hai ví đang dùng để chuyển tiền.',
+  'transfer.addWallet': 'Thêm ví',
+  'transfer.amount': 'Số tiền chuyển',
+  'transfer.from': 'Từ ví nguồn',
+  'transfer.to': 'Đến ví đích',
+  'transfer.swap': 'Đổi chỗ hai ví',
+  'transfer.date': 'Ngày chuyển',
+  'transfer.note': 'Ghi chú (không bắt buộc)',
+  'transfer.notePlaceholder': 'Ví dụ: Rút tiền mặt ATM...',
+  'transfer.negativeWarning': 'Số dư ví {name} sẽ âm ({amount}). Bạn vẫn có thể lưu.',
+  'transfer.saving': 'Đang lưu…',
+  'transfer.deleting': 'Đang xóa…',
+  'walletDetail.negativeHint': 'Số dư theo sổ ghi chép, có thể khác số dư thật.',
+  'transfer.updated': 'Đã lưu thay đổi',
+  'transfer.created': 'Đã chuyển {amount}',
+  'transfer.deleted': 'Đã xóa giao dịch',
+  'transfer.deleteError': 'Không xóa được lần chuyển. Hãy thử lại.',
+  'transfer.undoError': 'Không hoàn tác được thao tác xóa lần chuyển.',
+
   // Thứ trong tuần (10 §6.3)
   'date.weekday.mon': 'Thứ Hai',
   'date.weekday.tue': 'Thứ Ba',
@@ -126,6 +145,7 @@ export const vi = {
   'error.WALLET_REQUIRED_FROM': 'Vui lòng chọn ví nguồn.',
   'error.WALLET_REQUIRED_TO': 'Vui lòng chọn ví đích.',
   'error.TRANSFER_SAME_WALLET': 'Ví nguồn và ví đích phải khác nhau.',
+  'error.TRANSFER_SAVE_CONFLICT': 'Không lưu được lần chuyển do dữ liệu bị trùng. Hãy mở lại biểu mẫu và thử lại.',
   'error.TRANSFER_NOT_FOUND': 'Lần chuyển ví không còn tồn tại.',
   'error.INVALID_ANCHOR': 'Ngày không hợp lệ.',
 
