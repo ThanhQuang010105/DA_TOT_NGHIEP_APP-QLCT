@@ -20,8 +20,6 @@ export function CategoryPicker(props: {
   testID?: string;
 }) {
   const [open, setOpen] = useState(false);
-
-  const [q, setQ] = useState('');
   const disabledSet = new Set(props.disabledIds ?? []);
 
   const sorted = [...props.categories];
@@ -77,10 +75,10 @@ export function CategoryPicker(props: {
         mode="pick"
         categories={sorted}
         selectedId={props.value}
+        disabledIds={props.disabledIds}
         onSelect={pick}
         onClose={() => setOpen(false)}
       />
-
     </View>
   );
 }
