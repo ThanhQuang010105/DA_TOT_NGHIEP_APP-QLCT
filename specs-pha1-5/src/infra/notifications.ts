@@ -5,14 +5,15 @@
  */
 import * as Notifications from 'expo-notifications';
 import { AppState, Platform } from 'react-native';
-import { formatVnd } from '@/core/money';
-import type { SettingsStore } from '@/core/types';
+import { formatBudgetNotice } from '@/core/budget';
+import type { BudgetPeriod, SettingsStore } from '@/core/types';
 
 // Kiểu cấu trúc trùng với cổng của `budgets` và `recurring`: luật 2 cấm `infra` import module.
 interface BudgetNotice {
   budgetId: string;
   level: 'warn' | 'over';
   categoryName: string;
+  period: BudgetPeriod;
   periodStart: string;
   spent: number;
   limit: number;
@@ -98,12 +99,12 @@ export function createBudgetNotifier(settings: SettingsStore): BudgetNotifier {
         if ((await settings.get('budget_alerts_enabled')) === '0') return;
         if (AppState.currentState === 'active') return; // foreground: người dùng đã thấy cảnh báo trên màn hình
         if ((await getPermission()) !== 'granted') return;
-        const over = n.level === 'over';
+        const { title, body } = formatBudgetNotice(n);
         await Notifications.scheduleNotificationAsync({
           identifier: `budget:${n.budgetId}:${n.periodStart}:${n.level}`,
           content: {
-            title: `${over ? 'Vượt' : 'Sắp hết'} ngân sách ${n.categoryName}`,
-            body: `Đã chi ${formatVnd(n.spent)} trên ${formatVnd(n.limit)} (${n.percent}%).`,
+            title,
+            body,
             data: { type: 'budget', budgetId: n.budgetId },
           },
           trigger: Platform.OS === 'android' ? { channelId: CHANNEL_BUDGET } : null,
@@ -163,7 +164,7 @@ export function listenForNotificationTaps(onTap: (t: NotificationTarget) => void
     if (data?.type === 'budget' && data.budgetId) onTap({ type: 'budget', budgetId: data.budgetId });
     else if (data?.type === 'bill' && data.ruleId && data.dueOn) onTap({ type: 'bill', ruleId: data.ruleId, dueOn: data.dueOn });
   };
-  Notifications.getLastNotificationResponseAsync().then(handle).catch(() => {});
+  Notifications.getLastNotificationResponseAsync().then(handle).catch(() => { });
   const sub = Notifications.addNotificationResponseReceivedListener(handle);
   return () => sub.remove();
 }

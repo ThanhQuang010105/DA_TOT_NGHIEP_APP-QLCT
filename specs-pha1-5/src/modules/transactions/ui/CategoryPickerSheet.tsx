@@ -19,6 +19,7 @@ export function CategoryPickerSheet(props: {
   mode?: CategoryPickerSheetMode;
   categories: Category[];
   selectedId: string | null;
+  disabledIds?: readonly string[];
   busy?: boolean;
   error?: string | null;
   onSelect: (categoryId: string) => void;
@@ -26,6 +27,7 @@ export function CategoryPickerSheet(props: {
 }) {
   const [query, setQuery] = useState('');
   const mode = props.mode ?? 'pick';
+  const disabledSet = new Set(props.disabledIds ?? []);
 
   useEffect(() => {
     if (!props.visible) setQuery('');
@@ -60,15 +62,22 @@ export function CategoryPickerSheet(props: {
       <ScrollView style={styles.scroll}>
         <View style={styles.grid}>
           {filtered.map((c) => {
-            const on = c.id === props.selectedId;
+            const isDisabled = disabledSet.has(c.id);
+            const on = !isDisabled && c.id === props.selectedId;
+            const disabled = Boolean(props.busy) || isDisabled;
             return (
               <Pressable
                 key={c.id}
                 accessibilityRole="button"
-                accessibilityState={{ selected: on, disabled: !!props.busy }}
-                disabled={props.busy}
-                onPress={() => props.onSelect(c.id)}
-                style={({ pressed }) => [styles.cell, on && styles.cellOn, pressed && styles.cellPressed]}
+                accessibilityState={{ selected: on, disabled }}
+                disabled={disabled}
+                onPress={() => !disabled && props.onSelect(c.id)}
+                style={({ pressed }) => [
+                  styles.cell,
+                  on && styles.cellOn,
+                  isDisabled && styles.cellDisabled,
+                  pressed && !disabled && styles.cellPressed,
+                ]}
                 testID={`category-sheet-${c.id}`}
               >
                 <IconBadge icon={categoryIcon(c.icon)} color={c.color} size={42} />
@@ -113,6 +122,7 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
   },
   cellOn: { backgroundColor: colors.secondaryContainer, borderColor: colors.primary },
+  cellDisabled: { opacity: 0.4 },
   cellPressed: { opacity: 0.85 },
   cellText: { fontSize: 12, fontWeight: '500', textAlign: 'center', color: colors.onSurface, marginTop: 6 },
   cellTextOn: { color: colors.primaryStrong, fontWeight: '700' },
