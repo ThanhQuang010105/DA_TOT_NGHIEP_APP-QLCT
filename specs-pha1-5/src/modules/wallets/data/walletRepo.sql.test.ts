@@ -66,6 +66,7 @@ test('WALLET-SQL-04: update đổi trường và updated_at; không có id → f
 
 test('WALLET-SQL-05: setArchived lưu trữ rồi khôi phục; khôi phục trùng tên → WALLET_RESTORE_CONFLICT', async () => {
   const { repo } = await setup();
+  await repo.insert(cash());
   await repo.insert(mb());
   assert.equal(await repo.setArchived('w_mb', T, T), true);
   assert.equal((await repo.findById('w_mb'))?.archivedAt, T);
@@ -85,4 +86,41 @@ test('WALLET-SQL-06: chỉ mục chặn hai ví đang dùng cùng name_key khi i
     repo.insert(makeWallet({ id: 'w_other', name: 'TIỀN MẶT', nameKey: 'tiền mặt', sortOrder: 2 })),
     (e: unknown) => e instanceof DomainError && e.code === 'WALLET_NAME_TAKEN',
   );
+});
+
+test('WALLET-SQL-07: hai yêu cầu lưu trữ đồng thời vẫn còn một ví đang dùng', async () => {
+  const { db, repo } = await setup();
+  await repo.insert(cash());
+  await repo.insert(mb());
+  const results = await Promise.allSettled([repo.setArchived('w_cash', T, T), repo.setArchived('w_mb', T, T)]);
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+  const failure = results.find((r) => r.status === 'rejected');
+  assert.ok(failure?.status === 'rejected' && failure.reason instanceof DomainError);
+  assert.equal(failure.reason.code, 'WALLET_LAST_ACTIVE');
+  assert.equal(await repo.countActive(), 1);
+  db.raw.close();
+});
+
+test('WALLET-SQL-08: CRUD ví đã đồng bộ cập nhật thời gian và đánh dấu dirty', async () => {
+  const { db, repo } = await setup();
+  await repo.insert(cash());
+  await repo.insert(mb());
+  const syncedAt = '2026-11-26T04:00:00.000Z';
+  const later = '2026-11-27T03:00:00.000Z' as IsoTimestamp;
+  const markSynced = () => db.runAsync('UPDATE wallets SET dirty = 0, synced_at = ? WHERE id = ?', [syncedAt, 'w_mb']);
+  const assertDirty = async () => {
+    const row = await db.getFirstAsync<{ dirty: number; updated_at: string }>('SELECT dirty, updated_at FROM wallets WHERE id = ?', ['w_mb']);
+    assert.equal(row?.dirty, 1);
+    assert.equal(row?.updated_at, later);
+  };
+  await markSynced();
+  await repo.update('w_mb', { name: 'MB mới', nameKey: 'mb mới', type: 'bank', initialBalance: 100 as Vnd, color: '#1976D2' }, later);
+  await assertDirty();
+  await markSynced();
+  await repo.setArchived('w_mb', later, later);
+  await assertDirty();
+  await markSynced();
+  await repo.setArchived('w_mb', null, later);
+  await assertDirty();
+  db.raw.close();
 });

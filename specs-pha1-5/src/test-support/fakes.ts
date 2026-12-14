@@ -355,6 +355,7 @@ export interface FakeTagRow extends Tag {
 export class FakeTagRepo implements TagRepo {
   rows: FakeTagRow[];
   readonly removeCalls: Id[] = [];
+  readonly renameCalls: { id: Id; name: string; nameKey: string; updatedAt?: IsoTimestamp }[] = [];
   constructor(rows: FakeTagRow[] = []) {
     this.rows = rows.map((r) => ({ ...r }));
   }
@@ -374,7 +375,8 @@ export class FakeTagRepo implements TagRepo {
     const t = this.rows.find((r) => r.nameKey === nameKey);
     return t ? { id: t.id, name: t.name, createdAt: t.createdAt } : null;
   }
-  async rename(id: Id, name: string, nameKey: string) {
+  async rename(id: Id, name: string, nameKey: string, updatedAt?: IsoTimestamp) {
+    this.renameCalls.push({ id, name, nameKey, updatedAt });
     const t = this.rows.find((r) => r.id === id);
     if (!t) return false;
     t.name = name;

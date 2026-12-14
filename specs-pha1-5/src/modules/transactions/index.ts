@@ -44,7 +44,7 @@ export type {
 } from './types';
 export { createCategoryService } from './logic/categoryService';
 export { createTagService } from './logic/tagService';
-export { validateCategoryDraft } from './logic/validateCategory';
+export { canQuickChangeCategory, validateCategoryDraft } from './logic/validateCategory';
 export { createCategoryRepo } from './data/categoryRepo';
 export { createTagRepo } from './data/tagRepo';
 export type {

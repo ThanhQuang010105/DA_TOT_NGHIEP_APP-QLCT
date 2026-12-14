@@ -52,6 +52,7 @@ export function WalletDetailScreen(props: { ui: TransactionUi; id: string }) {
                 >
                   {formatVnd(bal)}
                 </Text>
+                {bal < 0 ? <Text style={styles.sub}>{t('walletDetail.negativeHint')}</Text> : null}
                 <Text style={styles.sub}>{`Số dư ban đầu: ${formatVnd(wallet.initialBalance)}`}</Text>
                 <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
                   <View style={{ flex: 1 }}>
