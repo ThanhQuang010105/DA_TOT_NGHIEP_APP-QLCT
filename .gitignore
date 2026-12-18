@@ -1,15 +1,28 @@
+# Dependencies & Expo / Build outputs (root & apps/*)
 node_modules/
 .expo/
 dist/
+web-build/
 *.log
+
+# Environment secrets (never commit .env; keep .env.example)
 .env
-.env*.local
+.env.*
+!.env.example
+
+# Local SQLite & Supabase temp files
 *.db
 *.db-shm
 *.db-wal
 *.sqlite
+supabase/.branches/
+supabase/.temp/
+
+# OS metadata
 Thumbs.db
 .DS_Store
+
+# Legacy / machine-local AI directories
 .agent/
 .claude/
 .agents/skills/skill-creator/

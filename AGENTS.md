@@ -1,25 +1,28 @@
 # AGENTS.md — Quy chuẩn Kiến trúc, Phong cách & Tuần tự Code Chung của Nhóm
 
 > File này áp dụng cho **mọi AI Coding Agent** (Antigravity, Claude Code, Cursor, Codex, Windsurf...) khi thành viên clone repo về làm việc ở bất kỳ máy nào. Mọi agent phải tuân thủ cùng một phong cách, cấu trúc file và trình tự triển khai dưới đây.
-> Tài liệu đặc tả nghiệp vụ chi tiết nằm tại `specs-pha1-5/docs/specs/`. Khi chưa rõ nghiệp vụ hoặc spec mâu thuẫn, **hỏi lại người dùng**, không tự suy đoán.
+> Tài liệu đặc tả nghiệp vụ chi tiết nằm tại `docs/specs/` (quy trình quản lý thay đổi của OpenSpec CLI nằm tại `openspec/`). Khi chưa rõ nghiệp vụ hoặc spec mâu thuẫn, **hỏi lại người dùng**, không tự suy đoán.
 
 ---
 
 ## 1. Bản đồ dự án & Công nghệ hiện tại
 
-- **Mã nguồn ứng dụng nằm trong `specs-pha1-5/`** (không tạo mã ứng dụng ở thư mục gốc repo).
+- **Cấu trúc Monorepo tại thư mục gốc:**
+  - `apps/mobile/`: **Mã nguồn ứng dụng di động Expo** (không tạo mã ứng dụng ở thư mục gốc repo).
+  - `supabase/`: Hạ tầng Cloud & Backend (`supabase/migrations/0001..0003_*.sql` cho PostgreSQL + RLS + Realtime; `supabase/functions/` cho Supabase Edge Functions / AI).
+  - `docs/`: Tài liệu tập trung (`docs/specs/` đặc tả `00`–`50` & `features/F01`–`F07`, `docs/guides/getting-started.md`, `docs/reports/`).
+  - `openspec/`: Cấu hình và lịch sử thay đổi của OpenSpec CLI (`openspec/specs/`, `openspec/changes/`).
 - **Stack:** React Native + Expo + Expo Router + TypeScript (`strict: true`), chạy đa nền tảng (**Android / iOS / Web**).
 - **Lưu trữ & Đồng bộ:** **Offline-First** trên SQLite cục bộ (`expo-sqlite`) kết hợp **Supabase** (Bắt buộc Auth Email/Password hoặc Google OAuth, RLS cô lập theo `user_id`, đồng bộ 2 chiều qua `server_updated_at`, xóa cứng qua `sync_tombstones`, Realtime trên 11 bảng, tự phục hồi khi có mạng & ra nền).
-- **Cấu trúc thư mục bên trong `specs-pha1-5/`:**
+- **Cấu trúc thư mục bên trong `apps/mobile/`:**
   - `app/`: Các route màn hình Expo Router. Mỏng, chỉ ghép UI module qua `@/modules/<tên>/ui` và `useServices()`.
   - `src/core/`: Hàm thuần nghiệp vụ, kiểu nền tảng, quy chuẩn tiền/ngày/màu/văn bản và chuỗi i18n (`src/core/i18n/vi.ts`).
   - `src/shared/`: Component UI dùng chung, `theme.ts`, `Icon.tsx`, `hooks.ts`, `errors.ts`, `dataEvents.ts`.
-  - `src/infra/`: Lớp hạ tầng (SQLite/migrations, `clock.ts`, `uuid.ts`, `notifications.ts`, `settings.ts`, `supabase.ts`, `auth.ts`, `sync.ts`, `realtimeSync.ts`, `networkMonitor.ts`).
+  - `src/infra/`: Lớp hạ tầng phẳng (SQLite + `migrations/` trên thiết bị, `clock.ts`, `uuid.ts`, `notifications.ts`, `settings.ts`, `supabase.ts`, `auth.ts`, `sync.ts`, `realtimeSync.ts`, `networkMonitor.ts`).
   - `src/modules/<tên>/`: Các module nghiệp vụ (`wallets`, `transactions`, `budgets`, `goals`, `recurring`, `reports`). Mỗi module gồm đúng 5 phần: `types.ts`, `data/`, `logic/`, `ui/` (luôn có `ui/index.ts`), và `index.ts`.
   - `src/config/`: Chỗ ghép phụ thuộc duy nhất (`composition.ts`, `bootstrap.ts`, `ServicesContext.tsx`, `catchUp.ts`, `platform.ts`).
   - `src/test-support/`: Helper/fake dùng riêng cho test.
-  - `scripts/`: `boundaries.ts`, `check-boundaries.ts`, `verify-supabase-sync.ts`.
-  - `docs/specs/`: Đặc tả `00`–`50`, `features/F01`–`F07`, SQL tham chiếu ở `docs/specs/migrations/`.
+  - `scripts/`: `boundaries.ts`, `check-boundaries.ts`, `check-ui-tokens.ts`, `verify-supabase-sync.ts`.
 
 ---
 
@@ -49,8 +52,8 @@ Luôn làm **từ lõi ra vỏ** theo đúng thứ tự sau (không nhảy cóc)
 
 1. **Rà đặc tả & phạm vi:** Đọc `docs/specs/`. Nếu tính năng nằm đúng prompt user (kể cả AI `RQ1`–`RQ4` hay tính năng mới), bám theo checklist dưới; **bắt buộc hỏi lại** trước khi cài thêm thư viện `npm` mới hoặc thay đổi hành vi của 7 tính năng cốt lõi (`F01`–`F07`) ngoài yêu cầu.
 2. **Database & Sync (nếu có bảng/cột mới):**
-   - Viết SQLite migration kế tiếp trong `src/infra/migrations/` (cùng cột `user_id`, `synced_at`, `dirty`, trigger `dirty = 1`, và `sync_tombstones` nếu cho xóa cứng).
-   - Chuẩn bị migration Supabase tương ứng (RLS `(select auth.uid()) = user_id`, cột `server_updated_at`, trigger `trg_sync_lww_guard`, `REPLICA IDENTITY FULL`, publication `supabase_realtime`, cập nhật `sync.ts`, `realtimeSync.ts`, `auth.ts`).
+   - Viết SQLite migration kế tiếp trong `apps/mobile/src/infra/migrations/` (cùng cột `user_id`, `synced_at`, `dirty`, trigger `dirty = 1`, và `sync_tombstones` nếu cho xóa cứng).
+   - Chuẩn bị migration Supabase tương ứng trong `supabase/migrations/` (RLS `(select auth.uid()) = user_id`, cột `server_updated_at`, trigger `trg_sync_lww_guard`, `REPLICA IDENTITY FULL`, publication `supabase_realtime`, cập nhật `sync.ts`, `realtimeSync.ts`, `auth.ts`).
 3. **`types.ts`:** Định nghĩa Entity, Input/Patch, `*FieldErrors`, `*Repo`, `*ServiceDeps`, `*Service`, và `*Api` công khai.
 4. **`core/` (nếu cần hàm thuần dùng chung):** Viết hàm thuần kèm `*.test.ts`, khai báo chuỗi UI mới trong `src/core/i18n/vi.ts`.
 5. **`data/`:** Viết `<entity>Repo.ts` (SQL CRUD thuần trên `SqlDb`) + `<entity>Repo.sql.test.ts` dùng `openMigratedMemoryDb()`.
@@ -103,7 +106,21 @@ Mọi máy phải sinh code cùng một khuôn mẫu nhất quán:
 ## 6. Kiểm thử & Cổng hoàn thành (Definition of Done)
 
 - **Viết test song hành:** test thuần đặt `<tên>.test.ts` cạnh file; test SQLite đặt `<tên>.sql.test.ts`; dùng mã `TC-Fxx-nn` (nếu bám spec) hoặc `<MODULE>-SQL-nn`; dùng helper từ `@/test-support`.
-- **Kiểm tra bắt buộc trước khi báo xong (chạy trong `specs-pha1-5/`):**
-  1. **Mọi task:** `npm run check` (`tsc --noEmit` + `npm run check:boundaries` + toàn bộ `node:test`) phải **xanh 100%, 0 skipped/0 failed**.
-  2. **Có điều kiện:** chỉ chạy thêm `npx tsx scripts/verify-supabase-sync.ts` nếu có chỉnh sync/auth/schema DB, và `npx expo export --platform android` nếu có chỉnh `app/`, cấu hình Expo hoặc bundle.
+- **Kiểm tra bắt buộc trước khi báo xong (chạy từ thư mục gốc repo hoặc trong `apps/mobile/`):**
+  1. **Mọi task:** `npm run check` (`tsc --noEmit` + `npm run check:boundaries` + `npm run check:ui-tokens` + toàn bộ `node:test`) phải **xanh 100%, 0 skipped/0 failed**.
+  2. **Có điều kiện:** chỉ chạy thêm `npm run verify:sync` (`npx tsx scripts/verify-supabase-sync.ts` trong `apps/mobile/`) nếu có chỉnh sync/auth/schema DB, và `npx expo export --platform android` (trong `apps/mobile/`, xóa `dist/` tạm sau khi kiểm chứng) nếu có chỉnh `app/`, cấu hình Expo hoặc bundle.
+- **Chống tràn Context:** **Tuyệt đối KHÔNG đọc nguyên file `docs/specs/GUI.md` (~627 KB).** Khi cần tra cứu bố cục/màn hình, đọc `docs/specs/10-navigation-and-ui.md`, kích hoạt skill `qlct-ui-layout`, hoặc chỉ tìm kiếm dòng tiêu đề (`# ` / `## `) trong `docs/specs/GUI.md`.
 - **An toàn Git & Bảo mật:** không tự `git commit`/`push`, không lộ hoặc commit `.env`, chỉ báo cáo những gì đã trực tiếp đọc và chạy kiểm chứng sau lần sửa cuối.
+
+---
+
+## 7. Khung nghiên cứu AI (cho các tính năng nâng cao `RQ1`–`RQ4`)
+
+| RQ | Nội dung | Cách làm |
+|---|---|---|
+| `RQ1` Spending Analysis | Phát hiện mẫu chi tiêu từ lịch sử | Thống kê mô tả (`SUM` / `GROUP BY`) |
+| `RQ2` Change Attribution | Chi tiêu đổi do đâu | Phân rã biến thiên theo hạng mục / số lượng / giá trị trung bình |
+| `RQ3` Anomaly Detection | Giao dịch bất thường | MAD + EWMA theo từng hạng mục; Isolation Forest / LOF chỉ khi được yêu cầu |
+| `RQ4` Explainability | Giải thích ngôn ngữ tự nhiên | Gọi LLM **chỉ để diễn giải số đã tính sẵn** (grounding), không để LLM tự tính |
+
+Thứ tự phụ thuộc: `RQ1` ➔ `RQ2` ➔ `RQ3` ➔ `RQ4`. Nhập liệu chat/giọng nói luôn có bước người dùng xác nhận trước khi lưu; bộ dữ liệu kiểm thử luôn có cột nhãn (ground truth).

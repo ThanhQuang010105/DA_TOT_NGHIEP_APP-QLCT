@@ -1,0 +1,16 @@
+{
+  "name": "qlct-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Monorepo workspace cho ứng dụng Quản lý tài chính cá nhân (Offline-First Expo Mobile + Supabase Cloud)",
+  "scripts": {
+    "typecheck": "npm --prefix apps/mobile run typecheck",
+    "check:boundaries": "npm --prefix apps/mobile run check:boundaries",
+    "check:ui-tokens": "npm --prefix apps/mobile run check:ui-tokens",
+    "test": "npm --prefix apps/mobile run test",
+    "check": "npm --prefix apps/mobile run check",
+    "verify:sync": "npm --prefix apps/mobile run verify:sync",
+    "start": "npm --prefix apps/mobile run start",
+    "android": "npm --prefix apps/mobile run android"
+  }
+}
