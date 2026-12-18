@@ -1,7 +1,8 @@
-import { Stack, useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import { Stack, useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   Pressable,
   StyleSheet,
   Text,
@@ -20,6 +21,13 @@ export default function AuthGateRoute() {
   const s = useServices();
   const router = useRouter();
   const snackbar = useSnackbar();
+
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
+      return () => sub.remove();
+    }, []),
+  );
 
   const [mode, setMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState('');
@@ -69,10 +77,12 @@ export default function AuthGateRoute() {
       if (!syncRes.ok && syncRes.reason === 'offline') {
         snackbar.show({ message: 'Đang ngoại tuyến — dữ liệu sẽ đồng bộ khi có mạng.' });
       }
+      if (router.canDismiss()) router.dismissAll();
       router.replace('/(tabs)');
       return;
     }
 
+    if (router.canDismiss()) router.dismissAll();
     router.replace('/onboarding');
   };
 

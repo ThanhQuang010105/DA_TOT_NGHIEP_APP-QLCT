@@ -323,6 +323,37 @@ function isUniqueViolationError(err: SupabaseQueryErrorLike | null | undefined):
   return code === '23505' || msg.includes('duplicate key value violates unique constraint');
 }
 
+function isForeignKeyViolationError(err: SupabaseQueryErrorLike | null | undefined): boolean {
+  if (!err) return false;
+  const code = (err.code ?? '').toUpperCase();
+  const msg = (err.message ?? '').toLowerCase();
+  return code === '23503' || msg.includes('violates foreign key constraint');
+}
+
+interface ParentRefSpec {
+  fkColumn: string;
+  parentTable: SyncTableName;
+}
+
+const PARENT_REFS: Partial<Record<SyncTableName, readonly ParentRefSpec[]>> = {
+  recurring_rules: [
+    { fkColumn: 'wallet_id', parentTable: 'wallets' },
+    { fkColumn: 'category_id', parentTable: 'categories' },
+  ],
+  transactions: [
+    { fkColumn: 'wallet_id', parentTable: 'wallets' },
+    { fkColumn: 'category_id', parentTable: 'categories' },
+    { fkColumn: 'recurring_rule_id', parentTable: 'recurring_rules' },
+  ],
+  transaction_tags: [
+    { fkColumn: 'transaction_id', parentTable: 'transactions' },
+    { fkColumn: 'tag_id', parentTable: 'tags' },
+  ],
+  budgets: [{ fkColumn: 'category_id', parentTable: 'categories' }],
+  budget_alerts: [{ fkColumn: 'budget_id', parentTable: 'budgets' }],
+  goal_contributions: [{ fkColumn: 'goal_id', parentTable: 'goals' }],
+};
+
 class SyncStageError extends Error {
   readonly kind: 'offline' | 'unauthenticated' | 'error';
   constructor(kind: 'offline' | 'unauthenticated' | 'error', message: string) {
@@ -891,10 +922,15 @@ export function createSyncService(deps: SyncServiceDeps): SyncService {
     syncedAt: IsoTimestamp,
   ): Promise<void> {
     const wherePk = pkWhereSql(spec.pkColumns);
-    // Chỉ đánh dấu sạch nếu dòng chưa bị chỉnh sửa thêm trong lúc chờ mạng.
+    // Tránh kích hoạt trigger trg_*_dirty_upd khi user_id/synced_at đã khớp ở cùng ms (ví dụ fixedClock).
+    if (row.dirty === 0 && row.synced_at === syncedAt && row.user_id !== userId) {
+      await db.runAsync(`UPDATE ${spec.name} SET dirty = 1 WHERE ${wherePk}`, pkParams(spec.pkColumns, row));
+    }
+    // Chỉ đánh dấu sạch nếu dòng chưa bị chỉnh sửa thêm trong lúc chờ mạng và bỏ qua UPDATE no-op.
     await db.runAsync(
-      `UPDATE ${spec.name} SET user_id = ?, dirty = 0, synced_at = ? WHERE ${wherePk} AND updated_at = ?`,
-      [userId, syncedAt, ...pkParams(spec.pkColumns, row), row.updated_at],
+      `UPDATE ${spec.name} SET user_id = ?, dirty = 0, synced_at = ? ` +
+        `WHERE ${wherePk} AND updated_at = ? AND (dirty != 0 OR user_id IS NOT ? OR synced_at IS NOT ?)`,
+      [userId, syncedAt, ...pkParams(spec.pkColumns, row), row.updated_at, userId, syncedAt],
     );
   }
 
@@ -1048,7 +1084,66 @@ export function createSyncService(deps: SyncServiceDeps): SyncService {
     throw toStageError(originalErr);
   }
 
-  async function pushDirtyTable(spec: TableSpec, userId: string, syncedAt: IsoTimestamp): Promise<number> {
+  /** Tự phục hồi lỗi khóa ngoại 23503 bằng cách đẩy các bản ghi cha cùng user còn thiếu trên cloud theo thứ tự topo. */
+  async function ensureParentsPushedForRow(
+    tableName: SyncTableName,
+    row: LocalRow,
+    userId: string,
+    syncedAt: IsoTimestamp,
+    visited: Set<string>,
+  ): Promise<boolean> {
+    const refs = PARENT_REFS[tableName];
+    if (!refs || refs.length === 0) return false;
+
+    let pushedAny = false;
+    for (const ref of refs) {
+      const fkVal = row[ref.fkColumn];
+      if (fkVal == null || fkVal === '') continue;
+      const parentId = String(fkVal);
+      const visitKey = `${ref.parentTable}:${parentId}`;
+      if (visited.has(visitKey)) continue;
+      visited.add(visitKey);
+
+      const parentRow = await db.getFirstAsync<LocalRow>(
+        `SELECT * FROM ${ref.parentTable} WHERE id = ? AND (user_id = ? OR user_id IS NULL)`,
+        [parentId, userId],
+      );
+      if (!parentRow) continue;
+
+      if (await ensureParentsPushedForRow(ref.parentTable, parentRow, userId, syncedAt, visited)) {
+        pushedAny = true;
+      }
+
+      const parentSpec = TABLE_SPECS[ref.parentTable];
+      let parentRes: { error: SupabaseQueryErrorLike | null };
+      try {
+        parentRes = await supabase
+          .from(parentSpec.name)
+          .upsert(rowToPayload(parentSpec, parentRow, userId), { onConflict: parentSpec.onConflict });
+      } catch (e) {
+        throw toStageError(e);
+      }
+
+      if (!parentRes.error) {
+        await cleanOlderCloudTombstone(parentSpec, parentRow, userId);
+        await markRowSynced(parentSpec, parentRow, userId, syncedAt);
+        pushedAny = true;
+      } else if (isUniqueViolationError(parentRes.error)) {
+        await recoverRowUniqueConflictOnPush(parentSpec, parentRow, userId, syncedAt, parentRes.error);
+        pushedAny = true;
+      } else {
+        throw toStageError(parentRes.error);
+      }
+    }
+    return pushedAny;
+  }
+
+  async function pushDirtyTable(
+    spec: TableSpec,
+    userId: string,
+    syncedAt: IsoTimestamp,
+    healedParents: Set<string> = new Set<string>(),
+  ): Promise<number> {
     const dirtyRows = await db.getAllAsync<LocalRow>(
       `SELECT * FROM ${spec.name} WHERE (user_id = ? OR user_id IS NULL) AND dirty = 1`,
       [userId],
@@ -1080,11 +1175,11 @@ export function createSyncService(deps: SyncServiceDeps): SyncService {
         continue;
       }
 
-      if (!isUniqueViolationError(res.error)) {
+      if (!isUniqueViolationError(res.error) && !isForeignKeyViolationError(res.error)) {
         throw toStageError(res.error);
       }
 
-      // Xung đột duy nhất đồng thời: hạ về từng dòng để không chặn cả lô.
+      // Xung đột duy nhất hoặc thiếu khóa ngoại đồng thời: hạ về từng dòng để không chặn cả lô.
       for (const row of chunk) {
         let singleRes: { error: SupabaseQueryErrorLike | null };
         try {
@@ -1102,22 +1197,51 @@ export function createSyncService(deps: SyncServiceDeps): SyncService {
           continue;
         }
 
-        if (!isUniqueViolationError(singleRes.error)) {
-          throw toStageError(singleRes.error);
+        if (isUniqueViolationError(singleRes.error)) {
+          try {
+            const pushedRecovered = await recoverRowUniqueConflictOnPush(
+              spec,
+              row,
+              userId,
+              syncedAt,
+              singleRes.error,
+            );
+            if (pushedRecovered) pushed++;
+          } catch (e) {
+            throw toStageError(e);
+          }
+          continue;
         }
 
-        try {
-          const pushedRecovered = await recoverRowUniqueConflictOnPush(
-            spec,
+        if (isForeignKeyViolationError(singleRes.error)) {
+          const pushedParents = await ensureParentsPushedForRow(
+            spec.name,
             row,
             userId,
             syncedAt,
-            singleRes.error,
+            healedParents,
           );
-          if (pushedRecovered) pushed++;
-        } catch (e) {
-          throw toStageError(e);
+          if (!pushedParents) {
+            throw toStageError(singleRes.error);
+          }
+          let retryRes: { error: SupabaseQueryErrorLike | null };
+          try {
+            retryRes = await supabase
+              .from(spec.name)
+              .upsert(rowToPayload(spec, row, userId), { onConflict: spec.onConflict });
+          } catch (e) {
+            throw toStageError(e);
+          }
+          if (retryRes.error) {
+            throw toStageError(retryRes.error);
+          }
+          await cleanOlderCloudTombstone(spec, row, userId);
+          await markRowSynced(spec, row, userId, syncedAt);
+          pushed++;
+          continue;
         }
+
+        throw toStageError(singleRes.error);
       }
     }
     return pushed;
@@ -1173,6 +1297,17 @@ export function createSyncService(deps: SyncServiceDeps): SyncService {
       }
     }
     return pushed;
+  }
+
+  async function verifySessionOwner(expectedUserId: string): Promise<boolean> {
+    const activeSession = await getSession().catch(() => null);
+    if (!activeSession || activeSession.userId !== expectedUserId) {
+      lastKnownState = activeSession ? 'idle' : 'unauthenticated';
+      lastError = null;
+      await emitStatus(lastKnownState);
+      return false;
+    }
+    return true;
   }
 
   async function runSync(): Promise<SyncResult> {
@@ -1254,6 +1389,11 @@ export function createSyncService(deps: SyncServiceDeps): SyncService {
         }
       }
 
+      // Bảo vệ chống race signOut / đổi tài khoản trong lúc chờ tải mạng trước khi ghi SQLite.
+      if (!(await verifySessionOwner(userId))) {
+        return { ok: false, reason: 'unauthenticated' };
+      }
+
       // 2. Áp dụng tombstones xóa cứng TRƯỚC khi upsert bảng sống (tránh đụng unique name_key/budget cũ chưa xóa).
       pulled += await applyPulledTombstones(remoteTombstones, pulledRowUpdatedAt);
       for (const table of SYNC_TABLES_TOPOLOGICAL) {
@@ -1266,10 +1406,19 @@ export function createSyncService(deps: SyncServiceDeps): SyncService {
         );
       }
 
+      if (!(await verifySessionOwner(userId))) {
+        return { ok: false, reason: 'unauthenticated' };
+      }
+
       // 3. PUSH tombstones con-trước (xóa dòng cloud + ghi lên `public.sync_tombstones`), rồi đẩy bảng dirty cha-trước.
       pushed += await pushTombstones(userId);
+      const healedParents = new Set<string>();
       for (const table of SYNC_TABLES_TOPOLOGICAL) {
-        pushed += await pushDirtyTable(TABLE_SPECS[table], userId, syncTimestamp);
+        pushed += await pushDirtyTable(TABLE_SPECS[table], userId, syncTimestamp, healedParents);
+      }
+
+      if (!(await verifySessionOwner(userId))) {
+        return { ok: false, reason: 'unauthenticated' };
       }
 
       // 4. Cập nhật con trỏ server đơn điệu (từ đồng hồ Postgres, trừ 1000ms an toàn, không bao giờ dùng clock thiết bị).

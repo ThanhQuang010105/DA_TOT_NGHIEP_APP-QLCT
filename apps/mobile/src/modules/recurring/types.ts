@@ -11,8 +11,8 @@ import type {
   SettingsStore,
   Vnd,
 } from '@/core/types';
-import type { TransactionsApi } from '@/modules/transactions';
-import type { WalletsApi } from '@/modules/wallets';
+import type { TransactionsApi, Category } from '@/modules/transactions';
+import type { WalletsApi, Wallet } from '@/modules/wallets';
 
 export interface RecurringRule {
   id: Id;
@@ -125,8 +125,10 @@ export interface RecurringRepo {
 
 export interface RecurringServiceDeps {
   repo: RecurringRepo;
-  wallets: Pick<WalletsApi, 'getWallet'>;
-  transactions: Pick<TransactionsApi, 'getCategory' | 'createRecurringBatch'>;
+  wallets: Pick<WalletsApi, 'getWallet'> & { listAllWallets?: () => Promise<Wallet[]> };
+  transactions: Pick<TransactionsApi, 'getCategory' | 'createRecurringBatch'> & {
+    listCategories?: (kind?: CategoryKind) => Promise<Category[]>;
+  };
   scheduler: ReminderScheduler;
   settings: SettingsStore;
   clock: Clock;

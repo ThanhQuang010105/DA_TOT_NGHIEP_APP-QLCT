@@ -4,6 +4,7 @@ import type { SqlDb } from '@/infra/sqlDb';
 import { SYNC_STATE_AUTH_PREFIX } from '@/infra/supabase';
 
 export const OAUTH_REDIRECT_URL = 'chitieu://auth/callback';
+export const LOCAL_OWNER_USER_ID_KEY = 'local_owner_user_id';
 
 export const SYNCED_TABLES = [
   'wallets',
@@ -113,6 +114,7 @@ export interface AuthService {
   handleOAuthCallback(url: string): Promise<Result<AuthSession>>;
   signOut(opts?: SignOutOptions): Promise<Result<void>>;
   clearLocalUserData(): Promise<void>;
+  ensureLocalAccountIsolation(userId: string): Promise<boolean>;
   claimLocalDataForUser(userId: string): Promise<number>;
 }
 
@@ -297,64 +299,159 @@ async function defaultOpenUrl(url: string): Promise<void> {
   await Linking.openURL(url);
 }
 
+const SYNC_CURSOR_KEYS = ['last_sync_at', 'last_sync_error', 'last_server_cursor'] as const;
+
+function isMissingOrInvalidSessionError(err: unknown): boolean {
+  const obj = typeof err === 'object' && err !== null ? (err as SupabaseAuthErrorLike) : null;
+  if (obj?.status === 401 || obj?.status === 403) return true;
+  const code = (obj?.code ?? '').toLowerCase();
+  if (code === 'session_not_found' || code === 'user_not_found') return true;
+  const msg = (
+    obj?.message ?? (err instanceof Error ? err.message : String(err))
+  ).toLowerCase();
+  return (
+    msg.includes('session_not_found') ||
+    msg.includes('session not found') ||
+    msg.includes('auth session missing') ||
+    (msg.includes('session') &&
+      (msg.includes('missing') || msg.includes('not found') || msg.includes('invalid')))
+  );
+}
+
+async function clearSyncCursors(db: SqlDb): Promise<void> {
+  await db.runAsync(
+    'DELETE FROM sync_state WHERE key IN (?, ?, ?)',
+    [...SYNC_CURSOR_KEYS],
+  );
+}
+
 async function clearAuthAndSyncState(db: SqlDb): Promise<void> {
   await db.runAsync(
-    'DELETE FROM sync_state WHERE key LIKE ? OR key IN (?, ?, ?)',
-    [`${SYNC_STATE_AUTH_PREFIX}%`, 'last_sync_at', 'last_sync_error', 'last_server_cursor'],
+    'DELETE FROM sync_state WHERE key LIKE ? OR key IN (?, ?, ?, ?)',
+    [`${SYNC_STATE_AUTH_PREFIX}%`, ...SYNC_CURSOR_KEYS, LOCAL_OWNER_USER_ID_KEY],
   );
+}
+
+async function upsertSyncState(
+  db: SqlDb,
+  key: string,
+  value: string,
+  updatedAt: string,
+): Promise<void> {
+  await db.runAsync(
+    'INSERT INTO sync_state (key, value, updated_at) VALUES (?, ?, ?) ' +
+      'ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
+    [key, value, updatedAt],
+  );
+}
+
+/** Xóa sạch mọi bảng dữ liệu người dùng và khôi phục 16 danh mục mặc định trong transaction hiện tại. */
+async function wipeUserTablesInTransaction(db: SqlDb): Promise<void> {
+  await db.runAsync('DELETE FROM goal_contributions');
+  await db.runAsync('DELETE FROM goals');
+  await db.runAsync('DELETE FROM budget_alerts');
+  await db.runAsync('DELETE FROM budgets');
+  await db.runAsync('DELETE FROM transaction_tags');
+  await db.runAsync('DELETE FROM tags');
+
+  await db.runAsync('DROP TRIGGER IF EXISTS trg_tx_no_hard_delete');
+  await db.runAsync('DELETE FROM transactions');
+  await db.runAsync(
+    "CREATE TRIGGER trg_tx_no_hard_delete BEFORE DELETE ON transactions BEGIN SELECT RAISE(ABORT, 'HARD_DELETE_FORBIDDEN'); END",
+  );
+
+  await db.runAsync('DELETE FROM recurring_rules');
+  await db.runAsync('DELETE FROM wallets');
+  await db.runAsync('DELETE FROM categories WHERE is_default = 0');
+  await db.runAsync(
+    'UPDATE categories SET user_id = NULL, synced_at = NULL, dirty = 1, archived_at = NULL',
+  );
+  await db.runAsync('DELETE FROM settings');
+  await db.runAsync('DELETE FROM sync_tombstones');
 }
 
 export function createAuthService(deps: AuthServiceDeps): AuthService {
   const { supabase, db } = deps;
   const clock = deps.clock ?? systemClock;
   const openUrl = deps.openUrl ?? defaultOpenUrl;
-  void clock;
+
+  // Tuần tự hóa mọi giao dịch DB trong AuthService để tránh lồng BEGIN TRANSACTION khi onAuthStateChange trùng với signIn/signUp
+  let dbQueue: Promise<void> = Promise.resolve();
+  function runDbExclusive<T>(task: () => Promise<T>): Promise<T> {
+    const next = dbQueue.then(task, task);
+    dbQueue = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
 
   async function clearLocalUserData(): Promise<void> {
-    await db.withTransactionAsync(async () => {
-      await db.runAsync('DELETE FROM goal_contributions');
-      await db.runAsync('DELETE FROM goals');
-      await db.runAsync('DELETE FROM budget_alerts');
-      await db.runAsync('DELETE FROM budgets');
-      await db.runAsync('DELETE FROM transaction_tags');
-      await db.runAsync('DELETE FROM tags');
+    return runDbExclusive(async () => {
+      await db.withTransactionAsync(async () => {
+        await wipeUserTablesInTransaction(db);
+        await clearAuthAndSyncState(db);
+      });
+    });
+  }
 
-      await db.runAsync('DROP TRIGGER IF EXISTS trg_tx_no_hard_delete');
-      await db.runAsync('DELETE FROM transactions');
-      await db.runAsync(
-        "CREATE TRIGGER trg_tx_no_hard_delete BEFORE DELETE ON transactions BEGIN SELECT RAISE(ABORT, 'HARD_DELETE_FORBIDDEN'); END",
-      );
+  async function ensureLocalAccountIsolation(userId: string): Promise<boolean> {
+    if (!userId) return false;
+    return runDbExclusive(async () => {
+      let purged = false;
+      await db.withTransactionAsync(async () => {
+        const ownerRow = await db.getFirstAsync<{ value: string }>(
+          'SELECT value FROM sync_state WHERE key = ?',
+          [LOCAL_OWNER_USER_ID_KEY],
+        );
+        let hasForeignData = ownerRow !== null && ownerRow.value !== userId;
 
-      await db.runAsync('DELETE FROM recurring_rules');
-      await db.runAsync('DELETE FROM wallets');
-      await db.runAsync('DELETE FROM categories WHERE is_default = 0');
-      await db.runAsync(
-        'UPDATE categories SET user_id = NULL, synced_at = NULL, dirty = 1, archived_at = NULL',
-      );
-      await db.runAsync('DELETE FROM settings');
-      await db.runAsync('DELETE FROM sync_tombstones');
-      await clearAuthAndSyncState(db);
+        if (!hasForeignData) {
+          for (const table of [...SYNCED_TABLES, 'sync_tombstones'] as const) {
+            const foreign = await db.getFirstAsync<{ found: number }>(
+              `SELECT 1 AS found FROM ${table} WHERE user_id IS NOT NULL AND user_id <> ? LIMIT 1`,
+              [userId],
+            );
+            if (foreign) {
+              hasForeignData = true;
+              break;
+            }
+          }
+        }
+
+        if (hasForeignData) {
+          await wipeUserTablesInTransaction(db);
+          await clearSyncCursors(db);
+          await upsertSyncState(db, LOCAL_OWNER_USER_ID_KEY, userId, clock.now());
+          purged = true;
+        } else if (!ownerRow || ownerRow.value !== userId) {
+          await upsertSyncState(db, LOCAL_OWNER_USER_ID_KEY, userId, clock.now());
+        }
+      });
+      return purged;
     });
   }
 
   async function claimLocalDataForUser(userId: string): Promise<number> {
     if (!userId) return 0;
-    let totalChanges = 0;
-    await db.withTransactionAsync(async () => {
-      for (const table of SYNCED_TABLES) {
-        const res = await db.runAsync(
-          `UPDATE ${table} SET user_id = ?, dirty = 1 WHERE user_id IS NULL`,
+    return runDbExclusive(async () => {
+      let totalChanges = 0;
+      await db.withTransactionAsync(async () => {
+        for (const table of SYNCED_TABLES) {
+          const res = await db.runAsync(
+            `UPDATE ${table} SET user_id = ?, dirty = 1 WHERE user_id IS NULL`,
+            [userId],
+          );
+          totalChanges += res.changes;
+        }
+        const tombRes = await db.runAsync(
+          'UPDATE sync_tombstones SET user_id = ? WHERE user_id IS NULL',
           [userId],
         );
-        totalChanges += res.changes;
-      }
-      const tombRes = await db.runAsync(
-        'UPDATE sync_tombstones SET user_id = ? WHERE user_id IS NULL',
-        [userId],
-      );
-      totalChanges += tombRes.changes;
+        totalChanges += tombRes.changes;
+      });
+      return totalChanges;
     });
-    return totalChanges;
   }
 
   return {
@@ -395,6 +492,7 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
             'Đăng ký thành công! Vui lòng kiểm tra email để xác nhận tài khoản rồi đăng nhập.',
           );
         }
+        await ensureLocalAccountIsolation(session.userId);
         await claimLocalDataForUser(session.userId);
         return ok(session);
       } catch (e) {
@@ -417,6 +515,7 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
         if (!session) {
           return fail('AUTH_NO_SESSION', 'Không nhận được phiên đăng nhập từ máy chủ.');
         }
+        await ensureLocalAccountIsolation(session.userId);
         await claimLocalDataForUser(session.userId);
         return ok(session);
       } catch (e) {
@@ -482,6 +581,7 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
         if (!session) {
           return fail('AUTH_NO_SESSION', 'Không nhận được phiên đăng nhập Google.');
         }
+        await ensureLocalAccountIsolation(session.userId);
         await claimLocalDataForUser(session.userId);
         return ok(session);
       } catch (e) {
@@ -497,32 +597,30 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
           await clearAuthAndSyncState(db);
         }
       };
+      const shouldIgnoreError = (err: unknown): boolean =>
+        isNetworkError(err) ||
+        (Boolean(opts?.clearLocalData) && isMissingOrInvalidSessionError(err));
 
       try {
         const { error } = await supabase.auth.signOut();
         if (error) {
-          if (isNetworkError(error)) {
-            await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
-            await finishLocalCleanup();
-            return ok(undefined);
-          }
+          await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
           await finishLocalCleanup();
+          if (shouldIgnoreError(error)) return ok(undefined);
           return { ok: false, error: mapAuthError(error) };
         }
         await finishLocalCleanup();
         return ok(undefined);
       } catch (e) {
-        if (isNetworkError(e)) {
-          await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
-          await finishLocalCleanup();
-          return ok(undefined);
-        }
+        await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
         await finishLocalCleanup().catch(() => {});
+        if (shouldIgnoreError(e)) return ok(undefined);
         return { ok: false, error: mapAuthError(e) };
       }
     },
 
     clearLocalUserData,
+    ensureLocalAccountIsolation,
     claimLocalDataForUser,
   };
 }
@@ -554,6 +652,9 @@ export function createNoopAuthService(): AuthService {
       return ok(undefined);
     },
     async clearLocalUserData() {},
+    async ensureLocalAccountIsolation() {
+      return false;
+    },
     async claimLocalDataForUser() {
       return 0;
     },

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  LOCAL_OWNER_USER_ID_KEY,
   OAUTH_REDIRECT_URL,
   SYNCED_TABLES,
   createAuthService,
@@ -350,15 +351,26 @@ test('INFRA-AUTH-01: kiểm tra đầu vào email/mật khẩu và thông báo l
   if (!r5.ok) assert.equal(r5.error.code, 'AUTH_PASSWORD_REQUIRED');
 });
 
-test('INFRA-AUTH-02: dữ liệu tạo ngoại tuyến được gán user_id và dirty=1 sau khi đăng nhập', async () => {
-  const db = await openMigratedMemoryDb();
-  await seedAllOfflineTables(db);
-  // Tạo thêm 1 dòng đã thuộc user khác để chắc chắn không bị ghi đè
+test('INFRA-AUTH-02: dữ liệu tạo ngoại tuyến được gán user_id và dirty=1 sau khi đăng nhập; claimLocalDataForUser giữ nguyên dòng của user khác', async () => {
+  const dbClaim = await openMigratedMemoryDb();
+  await seedAllOfflineTables(dbClaim);
   const now = '2026-12-02T03:00:00.000Z';
-  await db.runAsync(
+  await dbClaim.runAsync(
     "INSERT INTO wallets (id, name, name_key, type, initial_balance, color, sort_order, created_at, updated_at, user_id, dirty) VALUES ('w_other', 'Ví khác', 'ví khác', 'bank', 0, '#1976D2', 2, ?, ?, 'other-user', 0)",
     [now, now],
   );
+  const { client: claimClient } = makeFakeSupabase(createSqliteStorage(dbClaim, clock));
+  const claimAuth = createAuthService({ supabase: claimClient, db: dbClaim, clock });
+  const claimedCount = await claimAuth.claimLocalDataForUser('user-1');
+  assert.ok(claimedCount >= 10);
+  const otherWallet = await dbClaim.getFirstAsync<{ user_id: string | null; dirty: number }>(
+    "SELECT user_id, dirty FROM wallets WHERE id = 'w_other'",
+  );
+  assert.deepEqual({ ...otherWallet }, { user_id: 'other-user', dirty: 0 });
+  assert.equal(await claimAuth.claimLocalDataForUser('user-1'), 0);
+
+  const db = await openMigratedMemoryDb();
+  await seedAllOfflineTables(db);
 
   const storage = createSqliteStorage(db, clock);
   const { client } = makeFakeSupabase(storage);
@@ -389,10 +401,11 @@ test('INFRA-AUTH-02: dữ liệu tạo ngoại tuyến được gán user_id và
   );
   assert.equal(tomb?.user_id, 'user-1');
 
-  const otherWallet = await db.getFirstAsync<{ user_id: string | null; dirty: number }>(
-    "SELECT user_id, dirty FROM wallets WHERE id = 'w_other'",
+  const ownerRow = await db.getFirstAsync<{ value: string }>(
+    'SELECT value FROM sync_state WHERE key = ?',
+    [LOCAL_OWNER_USER_ID_KEY],
   );
-  assert.deepEqual({ ...otherWallet }, { user_id: 'other-user', dirty: 0 });
+  assert.equal(ownerRow?.value, 'user-1');
 
   // Idempotent khi gọi lại claimLocalDataForUser
   assert.equal(await auth.claimLocalDataForUser('user-1'), 0);
@@ -564,12 +577,13 @@ test('INFRA-AUTH-06: ánh xạ lỗi Supabase và createNoopAuthService', async 
   const noop = createNoopAuthService();
   assert.equal(await noop.getSession(), null);
   assert.equal(await noop.claimLocalDataForUser('u1'), 0);
+  assert.equal(await noop.ensureLocalAccountIsolation('u1'), false);
   await noop.clearLocalUserData();
   assert.equal((await noop.signOut()).ok, true);
   assert.equal((await noop.signInWithEmail('a@b.com', '123456')).ok, false);
 });
 
-test('INFRA-AUTH-07: signOut({ clearLocalData: true }) xóa sạch dữ liệu người cũ nhưng giữ 16 danh mục mặc định và trigger bảo vệ', async () => {
+test('INFRA-AUTH-07: signOut({ clearLocalData: true }) xóa sạch dữ liệu người cũ kể cả khi server báo session invalid và giữ trigger bảo vệ', async () => {
   const db = await openMigratedMemoryDb();
   await seedAllOfflineTables(db);
   const now = '2026-12-02T03:00:00.000Z';
@@ -593,7 +607,9 @@ test('INFRA-AUTH-07: signOut({ clearLocalData: true }) xóa sạch dữ liệu n
   );
 
   const storage = createSqliteStorage(db, clock);
-  const { client } = makeFakeSupabase(storage);
+  const { client, calls } = makeFakeSupabase(storage, {
+    signOutErrors: [{ message: 'Auth session missing!', status: 403 }],
+  });
   const auth = createAuthService({ supabase: client, db, clock });
 
   const loginRes = await auth.signInWithEmail('user1@example.com', 'secret123');
@@ -602,6 +618,16 @@ test('INFRA-AUTH-07: signOut({ clearLocalData: true }) xóa sạch dữ liệu n
   const signOutRes = await auth.signOut({ clearLocalData: true });
   assert.equal(signOutRes.ok, true);
   assert.equal(await auth.getSession(), null);
+  assert.ok(
+    calls.some(
+      (c) =>
+        c.method === 'signOut' &&
+        typeof c.args[0] === 'object' &&
+        c.args[0] !== null &&
+        (c.args[0] as { scope?: string }).scope === 'local',
+    ),
+    'Phải fallback gọi signOut({ scope: "local" }) khi server signOut báo lỗi',
+  );
 
   // Tất cả bảng dữ liệu người dùng phải trống
   for (const table of [
@@ -621,9 +647,9 @@ test('INFRA-AUTH-07: signOut({ clearLocalData: true }) xóa sạch dữ liệu n
     assert.equal(row!.n, 0, `${table} phải trống sau signOut({ clearLocalData: true })`);
   }
 
-  // Không còn auth:* / last_sync_at / last_sync_error / last_server_cursor trong sync_state
+  // Không còn auth:* / last_sync_at / last_sync_error / last_server_cursor / local_owner_user_id trong sync_state
   const syncStateCount = await db.getFirstAsync<{ n: number }>(
-    "SELECT count(*) AS n FROM sync_state WHERE key LIKE 'auth:%' OR key IN ('last_sync_at', 'last_sync_error', 'last_server_cursor')",
+    "SELECT count(*) AS n FROM sync_state WHERE key LIKE 'auth:%' OR key IN ('last_sync_at', 'last_sync_error', 'last_server_cursor', 'local_owner_user_id')",
   );
   assert.equal(syncStateCount!.n, 0);
 
@@ -660,4 +686,234 @@ test('INFRA-AUTH-07: signOut({ clearLocalData: true }) xóa sạch dữ liệu n
     db.runAsync("DELETE FROM transactions WHERE id = 'tx_new'"),
     /HARD_DELETE_FORBIDDEN/,
   );
+
+  // Lỗi không phải 401/403 (vd 500) vẫn ép signOut({ scope: 'local' }) và dọn dữ liệu cục bộ
+  const storage500 = createSqliteStorage(db, clock);
+  const { client: c500, calls: calls500 } = makeFakeSupabase(storage500, {
+    signOutErrors: [{ message: 'Internal server error', status: 500 }],
+  });
+  const auth500 = createAuthService({ supabase: c500, db, clock });
+  await auth500.signInWithEmail('user1@example.com', 'secret123');
+  const res500 = await auth500.signOut({ clearLocalData: true });
+  assert.equal(res500.ok, false);
+  assert.equal(await auth500.getSession(), null);
+  assert.ok(
+    calls500.some(
+      (c) =>
+        c.method === 'signOut' &&
+        typeof c.args[0] === 'object' &&
+        c.args[0] !== null &&
+        (c.args[0] as { scope?: string }).scope === 'local',
+    ),
+  );
+});
+
+test('INFRA-AUTH-08: ensureLocalAccountIsolation xóa dữ liệu tài khoản cũ nhưng giữ nguyên auth:% của tài khoản mới và reset 16 danh mục mặc định', async () => {
+  const db = await openMigratedMemoryDb();
+  await seedAllOfflineTables(db);
+  const now = '2026-12-02T03:00:00.000Z';
+
+  // Giả lập dữ liệu sót lại từ user-1 (có ví, giao dịch, ngân sách, mục tiêu, settings, cursors, nhưng chưa có local_owner_user_id hoặc khác user_id)
+  await db.runAsync(
+    "INSERT INTO categories (id, code, name, name_key, kind, icon, color, is_default, sort_order, user_id, dirty, created_at, updated_at) VALUES ('cat_u1', NULL, 'Riêng U1', 'riêng u1', 'expense', 'tag', '#1976D2', 0, 99, 'user-1', 0, ?, ?)",
+    [now, now],
+  );
+  await db.runAsync(
+    "UPDATE wallets SET user_id = 'user-1', synced_at = ?, dirty = 0",
+    [now],
+  );
+  await db.runAsync(
+    "UPDATE transactions SET user_id = 'user-1', synced_at = ?, dirty = 0",
+    [now],
+  );
+  await db.runAsync(
+    "UPDATE categories SET user_id = 'user-1', synced_at = ?, dirty = 0, archived_at = ? WHERE id = 'cat_food'",
+    [now, now],
+  );
+  await db.runAsync(
+    "INSERT INTO settings (key, value, updated_at) VALUES ('onboarded', '1', ?), ('default_wallet_id', 'w1', ?)",
+    [now, now],
+  );
+  await db.runAsync(
+    "INSERT INTO sync_state (key, value, updated_at) VALUES ('auth:sb-test-auth-token', '{\"access\":\"u2\"}', ?), ('last_sync_at', ?, ?), ('last_sync_error', 'err', ?), ('last_server_cursor', ?, ?), ('local_owner_user_id', 'user-1', ?)",
+    [now, now, now, now, now, now, now],
+  );
+
+  const { client } = makeFakeSupabase(createSqliteStorage(db, clock));
+  const auth = createAuthService({ supabase: client, db, clock });
+
+  const purged = await auth.ensureLocalAccountIsolation('user-2');
+  assert.equal(purged, true);
+
+  // Token auth:% của tài khoản mới phải được giữ nguyên
+  const authRow = await db.getFirstAsync<{ value: string }>(
+    "SELECT value FROM sync_state WHERE key = 'auth:sb-test-auth-token'",
+  );
+  assert.equal(authRow?.value, '{"access":"u2"}');
+
+  // Owner mới được ghi nhận và các cursor đồng bộ bị xóa
+  const ownerRow = await db.getFirstAsync<{ value: string }>(
+    'SELECT value FROM sync_state WHERE key = ?',
+    [LOCAL_OWNER_USER_ID_KEY],
+  );
+  assert.equal(ownerRow?.value, 'user-2');
+  const cursorCount = await db.getFirstAsync<{ n: number }>(
+    "SELECT count(*) AS n FROM sync_state WHERE key IN ('last_sync_at', 'last_sync_error', 'last_server_cursor')",
+  );
+  assert.equal(cursorCount!.n, 0);
+
+  // Toàn bộ bảng người dùng và settings phải trống
+  for (const table of ['wallets', 'transactions', 'budgets', 'goals', 'settings', 'sync_tombstones']) {
+    const row = await db.getFirstAsync<{ n: number }>(`SELECT count(*) AS n FROM ${table}`);
+    assert.equal(row!.n, 0, `${table} phải trống sau ensureLocalAccountIsolation`);
+  }
+
+  // 16 danh mục mặc định được reset về dirty=1, user_id=NULL, archived_at=NULL
+  const catSummary = await db.getFirstAsync<{
+    total: number;
+    unclaimed: number;
+    dirty: number;
+    active: number;
+  }>(
+    'SELECT count(*) AS total, ' +
+      'sum(CASE WHEN user_id IS NULL THEN 1 ELSE 0 END) AS unclaimed, ' +
+      'sum(CASE WHEN dirty = 1 THEN 1 ELSE 0 END) AS dirty, ' +
+      'sum(CASE WHEN archived_at IS NULL THEN 1 ELSE 0 END) AS active ' +
+      'FROM categories',
+  );
+  assert.deepEqual({ ...catSummary }, { total: 16, unclaimed: 16, dirty: 16, active: 16 });
+
+  // Gọi lại cho cùng user-2 không xóa dữ liệu nữa
+  await db.runAsync(
+    "INSERT INTO wallets (id, name, name_key, type, initial_balance, color, sort_order, user_id, dirty, created_at, updated_at) VALUES ('w_u2', 'Ví U2', 'ví u2', 'cash', 1000, '#2E7D32', 1, 'user-2', 1, ?, ?)",
+    [now, now],
+  );
+  const purgedAgain = await auth.ensureLocalAccountIsolation('user-2');
+  assert.equal(purgedAgain, false);
+  const u2Wallet = await db.getFirstAsync<{ id: string }>("SELECT id FROM wallets WHERE id = 'w_u2'");
+  assert.equal(u2Wallet?.id, 'w_u2');
+});
+
+test('INFRA-AUTH-09: signInWithEmail, signUpWithEmail và handleOAuthCallback tự động cô lập dữ liệu khi chuyển tài khoản', async () => {
+  const now = '2026-12-02T03:00:00.000Z';
+
+  // 1. Chuyển từ user-1 -> signInWithEmail(user-2)
+  {
+    const db = await openMigratedMemoryDb();
+    await seedAllOfflineTables(db);
+    await db.runAsync("UPDATE wallets SET user_id = 'user-1', dirty = 0");
+    await db.runAsync("UPDATE transactions SET user_id = 'user-1', dirty = 0");
+    await db.runAsync(
+      "INSERT INTO settings (key, value, updated_at) VALUES ('onboarded', '1', ?)",
+      [now],
+    );
+    await db.runAsync(
+      "INSERT INTO sync_state (key, value, updated_at) VALUES ('last_sync_at', ?, ?), ('last_server_cursor', ?, ?), ('local_owner_user_id', 'user-1', ?)",
+      [now, now, now, now, now],
+    );
+
+    const { client } = makeFakeSupabase(createSqliteStorage(db, clock), {
+      signInResult: {
+        session: {
+          access_token: 'acc-u2',
+          refresh_token: 'ref-u2',
+          user: { id: 'user-2', email: 'u2@example.com', app_metadata: { provider: 'email' } },
+        },
+        error: null,
+      },
+    });
+    const auth = createAuthService({ supabase: client, db, clock });
+    const res = await auth.signInWithEmail('u2@example.com', 'secret123');
+    assert.equal(res.ok, true);
+    assert.equal((await db.getFirstAsync<{ n: number }>('SELECT count(*) AS n FROM wallets'))!.n, 0);
+    assert.equal((await db.getFirstAsync<{ n: number }>('SELECT count(*) AS n FROM transactions'))!.n, 0);
+    assert.equal((await db.getFirstAsync<{ n: number }>('SELECT count(*) AS n FROM settings'))!.n, 0);
+    assert.ok(await auth.getSession(), 'Session của user-2 phải được giữ nguyên');
+    const owner = await db.getFirstAsync<{ value: string }>(
+      'SELECT value FROM sync_state WHERE key = ?',
+      [LOCAL_OWNER_USER_ID_KEY],
+    );
+    assert.equal(owner?.value, 'user-2');
+    // 16 danh mục mặc định reset rồi được claimLocalDataForUser gán cho user-2 (dirty = 1)
+    const cats = await db.getFirstAsync<{ n: number }>(
+      "SELECT count(*) AS n FROM categories WHERE user_id = 'user-2' AND dirty = 1",
+    );
+    assert.equal(cats!.n, 16);
+  }
+
+  // 2. Chuyển từ user-1 -> signUpWithEmail(user-3)
+  {
+    const db = await openMigratedMemoryDb();
+    await seedAllOfflineTables(db);
+    await db.runAsync("UPDATE budgets SET user_id = 'user-1', dirty = 0");
+    await db.runAsync("UPDATE goals SET user_id = 'user-1', dirty = 0");
+    const { client } = makeFakeSupabase(createSqliteStorage(db, clock), {
+      signUpResult: {
+        session: {
+          access_token: 'acc-u3',
+          refresh_token: 'ref-u3',
+          user: { id: 'user-3', email: 'u3@example.com', app_metadata: { provider: 'email' } },
+        },
+        user: { id: 'user-3', email: 'u3@example.com', app_metadata: { provider: 'email' } },
+        error: null,
+      },
+    });
+    const auth = createAuthService({ supabase: client, db, clock });
+    const res = await auth.signUpWithEmail('u3@example.com', 'secret123');
+    assert.equal(res.ok, true);
+    assert.equal((await db.getFirstAsync<{ n: number }>('SELECT count(*) AS n FROM budgets'))!.n, 0);
+    assert.equal((await db.getFirstAsync<{ n: number }>('SELECT count(*) AS n FROM goals'))!.n, 0);
+    assert.equal((await auth.getSession())?.userId, 'user-3');
+  }
+
+  // 3. Chuyển từ user-1 -> handleOAuthCallback(google-user-1)
+  {
+    const db = await openMigratedMemoryDb();
+    await seedAllOfflineTables(db);
+    await db.runAsync("UPDATE wallets SET user_id = 'user-1', dirty = 0");
+    const { client } = makeFakeSupabase(createSqliteStorage(db, clock));
+    const auth = createAuthService({ supabase: client, db, clock });
+    const res = await auth.handleOAuthCallback(
+      'chitieu://auth/callback#access_token=g_acc&refresh_token=g_ref',
+    );
+    assert.equal(res.ok, true);
+    assert.equal((await db.getFirstAsync<{ n: number }>('SELECT count(*) AS n FROM wallets'))!.n, 0);
+    assert.equal((await auth.getSession())?.userId, 'google-user-1');
+  }
+});
+
+test('INFRA-AUTH-10: gọi đồng thời ensureLocalAccountIsolation và claimLocalDataForUser được tuần tự hóa, không lỗi lồng transaction', async () => {
+  const db = await openMigratedMemoryDb();
+  await seedAllOfflineTables(db);
+  const now = '2026-12-02T03:00:00.000Z';
+  await db.runAsync("UPDATE wallets SET user_id = 'u1', synced_at = ?, dirty = 0", [now]);
+  await db.runAsync("UPDATE transactions SET user_id = 'u1', synced_at = ?, dirty = 0", [now]);
+  await db.runAsync(
+    "INSERT INTO sync_state (key, value, updated_at) VALUES ('local_owner_user_id', 'u1', ?)",
+    [now],
+  );
+
+  const { client } = makeFakeSupabase(createSqliteStorage(db, clock));
+  const auth = createAuthService({ supabase: client, db, clock });
+
+  const [purged1, purged2, claimed] = await Promise.all([
+    auth.ensureLocalAccountIsolation('u2'),
+    auth.ensureLocalAccountIsolation('u2'),
+    auth.claimLocalDataForUser('u2'),
+  ]);
+
+  assert.equal(purged1, true);
+  assert.equal(purged2, false);
+  assert.equal(claimed, 16); // 16 danh mục mặc định sau khi xóa sạch dữ liệu của u1
+  assert.equal((await db.getFirstAsync<{ n: number }>('SELECT count(*) AS n FROM wallets'))!.n, 0);
+  assert.equal((await db.getFirstAsync<{ n: number }>('SELECT count(*) AS n FROM transactions'))!.n, 0);
+  const ownerRow = await db.getFirstAsync<{ value: string }>(
+    'SELECT value FROM sync_state WHERE key = ?',
+    [LOCAL_OWNER_USER_ID_KEY],
+  );
+  assert.equal(ownerRow?.value, 'u2');
+  const u2Cats = await db.getFirstAsync<{ n: number }>(
+    "SELECT count(*) AS n FROM categories WHERE user_id = 'u2' AND dirty = 1",
+  );
+  assert.equal(u2Cats!.n, 16);
 });

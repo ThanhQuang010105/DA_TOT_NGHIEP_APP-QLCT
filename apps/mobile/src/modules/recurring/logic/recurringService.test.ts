@@ -337,3 +337,108 @@ test('F06-EXTRA-06: confirmPaid hai lần liên tiếp chỉ tiến con trỏ m�
 test('F06-EXTRA-07: vnd() không bị lệch kiểu — amount lưu là số nguyên', () => {
   assert.equal((260_000 as Vnd) + 0, 260_000);
 });
+
+test('F06-EXTRA-08: list() và processDue() gọi listAllWallets / listCategories 1 lần thay vì N truy vấn getWallet / getCategory', async () => {
+  const wrepo = new FakeWalletRepo([
+    makeWallet({ id: 'w_cash', name: 'Tiền mặt', sortOrder: 1 }),
+    makeWallet({ id: 'w_old', name: 'Ví cũ', sortOrder: 2, archivedAt: FIXED_NOW }),
+  ]);
+  const rules = [
+    r1(),
+    makeRule({ id: 'r_auto2', name: 'Thuê nhà', mode: 'auto', startOn: D('2026-10-01'), nextDueOn: D('2026-10-01'), categoryId: 'cat_housing', remindDaysBefore: 1 }),
+    makeRule({ id: 'r_fix', name: 'Ví lưu trữ', mode: 'auto', walletId: 'w_old', startOn: D('2026-10-01'), nextDueOn: D('2026-10-01'), categoryId: 'cat_entertainment', remindDaysBefore: 1 }),
+    r2(),
+  ];
+  const repo = new FakeRecurringRepo(rules);
+  let listAllWalletsCalls = 0;
+  let listCategoriesCalls = 0;
+  let getWalletCalls = 0;
+  let getCategoryCalls = 0;
+
+  const svc = createRecurringService({
+    repo,
+    wallets: {
+      getWallet: async (id) => {
+        getWalletCalls++;
+        return wrepo.findById(id);
+      },
+      listAllWallets: async () => {
+        listAllWalletsCalls++;
+        return wrepo.list(true);
+      },
+    },
+    transactions: {
+      getCategory: async (id) => {
+        getCategoryCalls++;
+        return cats.find((c) => c.id === id) ?? null;
+      },
+      listCategories: async () => {
+        listCategoriesCalls++;
+        return [...cats];
+      },
+      createRecurringBatch: async (drafts) => ({ createdIds: drafts.map((_, i) => `t${i}`), skipped: 0 }),
+    },
+    scheduler: new FakeScheduler(),
+    settings: new FakeSettings({}),
+    clock: fixedClock,
+  });
+
+  const views = await svc.list();
+  assert.equal(views.length, 4);
+  assert.equal(listAllWalletsCalls, 1);
+  assert.equal(listCategoriesCalls, 1);
+  assert.equal(getWalletCalls, 0);
+  assert.equal(getCategoryCalls, 0);
+  assert.equal(views.find((v) => v.rule.id === 'r_fix')?.needsFix, true);
+  assert.equal(views.find((v) => v.rule.id === 'r1')?.walletName, 'Tiền mặt');
+  assert.equal(views.find((v) => v.rule.id === 'r1')?.categoryName, 'Giải trí');
+
+  listAllWalletsCalls = 0;
+  listCategoriesCalls = 0;
+  const summary = await svc.processDue();
+  assert.equal(listAllWalletsCalls, 1);
+  assert.equal(listCategoriesCalls, 1);
+  assert.equal(getWalletCalls, 0);
+  assert.equal(getCategoryCalls, 0);
+  assert.deepEqual(summary, { createdCount: 5, rulesProcessed: 2, rulesNeedFix: 1, rulesFailed: 0 });
+
+  // Nếu ID thiếu khỏi danh sách lô thì vẫn fallback sang getWallet/getCategory đúng 1 lần theo ID thiếu
+  const missingRule = makeRule({ id: 'r_miss', name: 'Thiếu', walletId: 'w_missing', categoryId: 'c_missing' });
+  repo.rows.push(missingRule);
+  const viewsWithMiss = await svc.list();
+  assert.equal(viewsWithMiss.find((v) => v.rule.id === 'r_miss')?.needsFix, true);
+  assert.equal(getWalletCalls, 1);
+  assert.equal(getCategoryCalls, 1);
+});
+
+test('F06-EXTRA-09: update sửa ví hết lưu trữ tự chạy bù kỳ quá hạn; confirmPaid bấm đồng thời không tiến con trỏ 2 lần', async () => {
+  const broken = makeRule({
+    id: 'r_broken',
+    name: 'Netflix',
+    mode: 'auto',
+    walletId: 'w_old',
+    categoryId: 'cat_entertainment',
+    startOn: D('2026-09-30'),
+    nextDueOn: D('2026-09-30'),
+    remindDaysBefore: 1,
+  });
+  const { svc, batchCalls, repo } = setup({ rules: [broken, r2()] });
+  const updated = valOf(await svc.update('r_broken', upd({
+    name: 'Netflix',
+    walletId: 'w_cash',
+    categoryId: 'cat_entertainment',
+    mode: 'auto',
+    startOn: '2026-09-30',
+  })));
+  assert.equal(batchCalls.length, 1);
+  assert.deepEqual(batchCalls[0].map((d) => d.dueOn), ['2026-09-30', '2026-10-30']);
+  assert.equal(updated.rule.nextDueOn, '2026-11-30');
+  assert.equal(updated.needsFix, false);
+
+  // Bấm confirmPaid đồng thời hai lần trên r2 -> chỉ tạo 1 giao dịch và con trỏ chỉ tiến 1 kỳ
+  const [res1, res2] = await Promise.all([svc.confirmPaid('r2'), svc.confirmPaid('r2')]);
+  assert.equal(res1.ok, true);
+  assert.equal(res2.ok, false);
+  if (!res2.ok) assert.equal(res2.error.code, 'RECURRING_NOT_DUE');
+  assert.equal(repo.rows.find((r) => r.id === 'r2')?.nextDueOn, '2026-12-28');
+});
