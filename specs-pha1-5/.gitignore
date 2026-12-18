@@ -1,9 +1,0 @@
-node_modules/
-.expo/
-dist/
-*.log
-.env
-.env*.local
-.agent/
-.claude/
-.agents/skills/skill-creator/
