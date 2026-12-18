@@ -1,5 +1,5 @@
 import * as Linking from 'expo-linking';
-import { Stack, useRouter } from 'expo-router';
+import { Stack, useRouter, useSegments } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -90,6 +90,9 @@ const SAFETY_SYNC_INTERVAL_MS = 60_000;
  */
 function StartupGate({ services }: { services: AppServices }) {
   const router = useRouter();
+  const segments = useSegments();
+  const segmentsRef = useRef(segments);
+  segmentsRef.current = segments;
   const snackbar = useSnackbar();
   const onboarded = useRef(false);
   const activeUserIdRef = useRef<string | null>(null);
@@ -101,6 +104,11 @@ function StartupGate({ services }: { services: AppServices }) {
     let alive = true;
     let safetyTimer: ReturnType<typeof setInterval> | null = null;
     void setupNotifications(); // kênh Android (REQ-NTF-35)
+
+    const resetNavigationToAuth = () => {
+      if (router.canDismiss()) router.dismissAll();
+      router.replace('/auth');
+    };
 
     const notifyFromPull = () => {
       pullingNotifyRef.current = true;
@@ -192,6 +200,12 @@ function StartupGate({ services }: { services: AppServices }) {
         return;
       }
       activeUserIdRef.current = res.value.userId;
+      const purged = await services.auth.ensureLocalAccountIsolation(res.value.userId);
+      if (!alive) return;
+      if (purged) {
+        onboarded.current = false;
+        notifyFromPull();
+      }
       snackbar.show({ message: 'Đăng nhập Google thành công.' });
       await runSync();
       notifyFromPull();
@@ -202,10 +216,12 @@ function StartupGate({ services }: { services: AppServices }) {
         await ensureOnboardedSettings();
         onboarded.current = true;
         reconcileLiveSync(res.value.userId, true);
+        if (router.canDismiss()) router.dismissAll();
         router.replace('/(tabs)');
       } else {
         onboarded.current = false;
         reconcileLiveSync(res.value.userId, false);
+        if (router.canDismiss()) router.dismissAll();
         router.replace('/onboarding');
       }
     };
@@ -221,15 +237,28 @@ function StartupGate({ services }: { services: AppServices }) {
     });
 
     const unsubAuth = services.auth.onAuthStateChange((nextSession) => {
-      activeUserIdRef.current = nextSession?.userId ?? null;
       if (!nextSession) {
+        activeUserIdRef.current = null;
         onboarded.current = false;
         reconcileLiveSync(null, false);
+        if (segmentsRef.current[0] !== 'auth') {
+          resetNavigationToAuth();
+        }
         return;
       }
-      void ensureOnboarded().then((ok) => {
-        reconcileLiveSync(nextSession.userId, ok);
-      });
+      const nextUserId = nextSession.userId;
+      activeUserIdRef.current = nextUserId;
+      void (async () => {
+        const purged = await services.auth.ensureLocalAccountIsolation(nextUserId);
+        if (!alive || activeUserIdRef.current !== nextUserId) return;
+        if (purged) {
+          onboarded.current = false;
+          notifyFromPull();
+        }
+        const ok = await ensureOnboarded();
+        if (!alive || activeUserIdRef.current !== nextUserId) return;
+        reconcileLiveSync(nextUserId, ok);
+      })().catch((e) => console.warn('Auth state isolation lỗi:', e));
     });
 
     (async () => {
@@ -239,8 +268,15 @@ function StartupGate({ services }: { services: AppServices }) {
       if (!session) {
         onboarded.current = false;
         reconcileLiveSync(null, false);
-        router.replace('/auth');
+        resetNavigationToAuth();
         return;
+      }
+
+      const purged = await services.auth.ensureLocalAccountIsolation(session.userId);
+      if (!alive) return;
+      if (purged) {
+        onboarded.current = false;
+        notifyFromPull();
       }
 
       const ok = await services.onboarding.isOnboarded();
@@ -288,7 +324,16 @@ function StartupGate({ services }: { services: AppServices }) {
           if (!session) {
             onboarded.current = false;
             reconcileLiveSync(null, false);
+            if (segmentsRef.current[0] !== 'auth') {
+              resetNavigationToAuth();
+            }
             return;
+          }
+          const purged = await services.auth.ensureLocalAccountIsolation(session.userId);
+          if (!alive) return;
+          if (purged) {
+            onboarded.current = false;
+            notifyFromPull();
           }
           const ok = await ensureOnboarded();
           if (!alive) return;
@@ -340,7 +385,11 @@ function StartupGate({ services }: { services: AppServices }) {
         if (!session) return;
         const ok = await services.onboarding.isOnboarded();
         if (!ok) return;
-        router.push(target.type === 'budget' ? '/(tabs)/budgets' : '/recurring');
+        if (target.type === 'budget') {
+          router.push('/(tabs)/budgets');
+        } else {
+          router.push({ pathname: '/recurring', params: { ruleId: target.ruleId } } as never);
+        }
       })();
     });
 

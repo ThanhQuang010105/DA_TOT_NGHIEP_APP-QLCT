@@ -310,7 +310,7 @@ function BillBlock() {
                 <Pressable
                   key={d.ruleId + d.dueOn}
                   accessibilityRole="button"
-                  onPress={() => router.push('/recurring')}
+                  onPress={() => router.push({ pathname: '/recurring', params: { ruleId: d.ruleId } } as never)}
                   style={({ pressed }) => [
                     styles.txRow,
                     idx < list.length - 1 && styles.rowDivider,

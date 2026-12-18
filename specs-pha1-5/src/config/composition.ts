@@ -154,8 +154,21 @@ export function composeApp(deps: CompositionDeps): AppServices {
   const reports = createReportService({ transactions: transactionsApi, clock });
   const recurring = createRecurringService({
     repo: createRecurringRepo(db),
-    wallets,
-    transactions: transactionsApi,
+    wallets: {
+      getWallet: (id) => wallets.getWallet(id),
+      listAllWallets: () => wallets.listAllWallets(),
+    },
+    transactions: {
+      getCategory: (id) => transactionsApi.getCategory(id),
+      createRecurringBatch: (drafts) => transactionsApi.createRecurringBatch(drafts),
+      listCategories: async (k) =>
+        k
+          ? transactionsApi.listCategories(k, { includeArchived: true })
+          : [
+              ...(await transactionsApi.listCategories('expense', { includeArchived: true })),
+              ...(await transactionsApi.listCategories('income', { includeArchived: true })),
+            ],
+    },
     scheduler: deps.reminderScheduler ?? noopReminderScheduler,
     settings,
     clock,

@@ -78,6 +78,7 @@ export function useRecurringUi(): RecurringUi {
     () => ({
       recurring: s.recurring,
       activeWallets: () => s.wallets.listActiveWallets(),
+      allWallets: () => s.wallets.listAllWallets(),
       categoriesOf: (kind) => s.transactionsApi.listCategories(kind),
       newId: () => s.ids.next(),
       today: () => s.clock.today(),

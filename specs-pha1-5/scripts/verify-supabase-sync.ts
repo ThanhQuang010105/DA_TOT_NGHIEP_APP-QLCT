@@ -184,16 +184,36 @@ async function main(): Promise<void> {
 
   let dbB: MemoryDb | null = null;
   let supabaseB: ReturnType<typeof createSupabaseClient> | null = null;
+  let userBId: string | null = null;
+  let userBEmail: string | null = null;
   let cleanupAttempted = false;
+  const deleteUserRemoteTables = async (
+    client: ReturnType<typeof createSupabaseClient>,
+    targetUserId: string,
+    label: string,
+  ) => {
+    for (const table of CLEANUP_TABLES_REVERSE) {
+      const { error } = await client.from(table).delete().eq('user_id', targetUserId);
+      if (error) {
+        console.warn(`[verify] Cleanup warning (${label}) on ${table}: ${error.message}`);
+      }
+    }
+  };
   const cleanupRemote = async () => {
     if (cleanupAttempted) return;
     cleanupAttempted = true;
-    for (const table of CLEANUP_TABLES_REVERSE) {
-      const { error } = await supabaseA.from(table).delete().eq('user_id', sessionA.userId);
-      if (error) {
-        console.warn(`[verify] Cleanup warning on ${table}: ${error.message}`);
+    if (userBId && userBEmail) {
+      const cur = await supabaseA.auth.getSession();
+      if (cur.data.session?.user?.id !== userBId) {
+        await supabaseA.auth.signInWithPassword({ email: userBEmail, password }).catch(() => {});
       }
+      await deleteUserRemoteTables(supabaseA, userBId, 'User B');
     }
+    const curAfterB = await supabaseA.auth.getSession();
+    if (curAfterB.data.session?.user?.id !== sessionA.userId) {
+      await supabaseA.auth.signInWithPassword({ email, password }).catch(() => {});
+    }
+    await deleteUserRemoteTables(supabaseA, sessionA.userId, 'User A');
   };
 
   try {
@@ -621,17 +641,109 @@ async function main(): Promise<void> {
       `[verify] Live Supabase Realtime 11-table verified (SUBSCRIBED, events=[${[...receivedRealtimeTables].join(',')}])`,
     );
 
-    // 5. Clean up remote rows and verify empty across ALL 11 tables + clean local signOut wipe
+    // 4e. Sequential 2-account isolation & 0-FK sync on the SAME SQLite DB (User A -> signOut without clear -> signIn User B)
+    userBEmail = `verify.sync.b.${ts}.${Math.floor(Math.random() * 10000)}@gmail.com`;
+    const regDbB = await openMigratedMemoryDb();
+    const regSupabaseB = createSupabaseClient(regDbB, { autoRefreshToken: false, clock: systemClock });
+    const regAuthB = createAuthService({ supabase: regSupabaseB, db: regDbB, clock: systemClock });
+    const regUserB = unwrap(await regAuthB.signUpWithEmail(userBEmail, password), 'Register User B');
+    userBId = regUserB.userId;
+    assert.notEqual(userBId, sessionA.userId, 'User B must have a distinct Supabase userId');
+    await regSupabaseB.realtime.disconnect();
+    regDbB.raw.close();
+
+    // Sign out User A WITHOUT clearLocalData to verify ensureLocalAccountIsolation purges User A rows on User B sign-in
+    const softSignOutA = await authA.signOut();
+    assert.equal(softSignOutA.ok, true, 'User A signOut (without clearLocalData) must succeed');
+    assert.ok(
+      await dbA.getFirstAsync<{ id: string }>('SELECT id FROM wallets WHERE id = ?', [walletId]),
+      'User A local rows remain until User B signs in (precondition)',
+    );
+
+    const switchedUserB = unwrap(await authA.signInWithEmail(userBEmail, password), 'Switch to User B on same DB');
+    assert.equal(switchedUserB.userId, userBId);
+
+    const [uBWalletsPre, uBTxPre, uBBudgetsPre, uBDefaultCatsPre, uBCursorPre] = await Promise.all([
+      dbA.getAllAsync<{ id: string }>('SELECT id FROM wallets'),
+      dbA.getAllAsync<{ id: string }>('SELECT id FROM transactions'),
+      dbA.getAllAsync<{ id: string }>('SELECT id FROM budgets'),
+      dbA.getFirstAsync<{ c: number }>(
+        'SELECT COUNT(*) AS c FROM categories WHERE is_default = 1 AND user_id = ? AND dirty = 1',
+        [userBId],
+      ),
+      dbA.getFirstAsync<{ value: string }>('SELECT value FROM sync_state WHERE key = ?', [LAST_SERVER_CURSOR_KEY]),
+    ]);
+    assert.equal(uBWalletsPre.length, 0, 'User B must see 0 wallets from User A');
+    assert.equal(uBTxPre.length, 0, 'User B must see 0 transactions from User A');
+    assert.equal(uBBudgetsPre.length, 0, 'User B must see 0 budgets from User A');
+    assert.equal(uBDefaultCatsPre?.c, 16, 'User B must have 16 reset & claimed default categories');
+    assert.equal(uBCursorPre, null, 'User B must not inherit User A last_server_cursor');
+
+    const walletB2Id = `w_userb_${ts}`;
+    const txB2Id = `tx_userb_${ts}`;
+    unwrap(
+      await appA.wallets.create({
+        id: walletB2Id,
+        name: 'Ví User B',
+        type: 'cash',
+        initialBalance: 800_000,
+        color: '#2E7D32',
+      }),
+      'User B create wallet on same DB',
+    );
+    unwrap(
+      await appA.transactions.create({
+        id: txB2Id,
+        kind: 'expense',
+        amount: 65_000,
+        categoryId: 'cat_food',
+        walletId: walletB2Id,
+        occurredOn: today,
+        note: 'Giao dịch User B',
+        tagNames: [],
+      }),
+      'User B create transaction on same DB',
+    );
+
+    const syncResUserB = await syncA.syncNow();
+    if (!syncResUserB.ok) {
+      throw new Error(`User B syncNow failed: reason=${syncResUserB.reason}, error=${syncResUserB.error}`);
+    }
+    assert.ok(syncResUserB.pushed >= 18, `Expected User B pushed >= 18, got ${syncResUserB.pushed}`);
+
+    const [remoteUserBWallet, remoteUserBTx, remoteLeakCheck] = await Promise.all([
+      supabaseA.from('wallets').select('id, user_id').eq('user_id', userBId).eq('id', walletB2Id).single(),
+      supabaseA.from('transactions').select('id, user_id, wallet_id').eq('user_id', userBId).eq('id', txB2Id).single(),
+      supabaseA.from('wallets').select('id').eq('id', walletId),
+    ]);
+    assert.equal(remoteUserBWallet.error, null);
+    assert.equal(remoteUserBTx.error, null);
+    assert.equal(remoteUserBTx.data.wallet_id, walletB2Id);
+    assert.equal(remoteLeakCheck.error, null);
+    assert.equal(remoteLeakCheck.data?.length ?? 0, 0, 'User B must see 0 remote rows from User A');
+    console.log(`[verify] Sequential 2-account isolation & 0-FK sync verified (userA=${sessionA.userId}, userB=${userBId})`);
+
+    // 5. Clean up remote rows and verify empty across ALL 11 tables for BOTH User B and User A + clean local signOut wipe
     await cleanupRemote();
+    await supabaseA.auth.signInWithPassword({ email: userBEmail, password });
+    for (const table of CLEANUP_TABLES_REVERSE) {
+      const remB: { count: number | null; error: { message: string } | null } = await supabaseA
+        .from(table)
+        .select('user_id', { count: 'exact', head: true })
+        .eq('user_id', userBId);
+      if (remB.error) throw new Error(`Post-cleanup check failed (User B) on ${table}: ${remB.error.message}`);
+      assert.equal(remB.count ?? 0, 0, `Remote User B ${table} not cleaned up`);
+    }
+    await supabaseA.auth.signInWithPassword({ email, password });
     for (const table of CLEANUP_TABLES_REVERSE) {
       const rem: { count: number | null; error: { message: string } | null } = await supabaseA
         .from(table)
         .select('user_id', { count: 'exact', head: true })
         .eq('user_id', sessionA.userId);
-      if (rem.error) throw new Error(`Post-cleanup check failed on ${table}: ${rem.error.message}`);
-      assert.equal(rem.count ?? 0, 0, `Remote ${table} not cleaned up`);
+      if (rem.error) throw new Error(`Post-cleanup check failed (User A) on ${table}: ${rem.error.message}`);
+      assert.equal(rem.count ?? 0, 0, `Remote User A ${table} not cleaned up`);
     }
-    console.log('[verify] Cleanup OK: 0 remote rows remain across all 11 tables for test user');
+    console.log('[verify] Cleanup OK: 0 remote rows remain across all 11 tables for User A & User B');
 
     const signOutB = await authB.signOut({ clearLocalData: true });
     assert.equal(signOutB.ok, true, 'Device B signOut({ clearLocalData: true }) must succeed');

@@ -160,6 +160,23 @@ export default function AccountSyncRoute() {
         message: `${successPrefix} Đồng bộ tạm thời chưa hoàn tất: ${syncRes.error ?? 'Lỗi đồng bộ.'}`,
       });
     }
+
+    const activeWallets = await s.wallets.listActiveWallets();
+    if (activeWallets.length > 0) {
+      await s.settings.set('onboarded', '1');
+      const defaultId = await s.settings.get('default_wallet_id');
+      if (!defaultId) {
+        const fallbackId = await s.wallets.getDefaultWalletId();
+        if (fallbackId) await s.settings.set('default_wallet_id', fallbackId);
+      }
+      if (router.canDismiss()) router.dismissAll();
+      router.replace('/(tabs)');
+      return;
+    }
+
+    const isOnboarded = await s.onboarding.isOnboarded();
+    if (router.canDismiss()) router.dismissAll();
+    router.replace(isOnboarded ? '/(tabs)' : '/onboarding');
   };
 
   const handleSignIn = async () => {
@@ -239,13 +256,17 @@ export default function AccountSyncRoute() {
     try {
       const res = await s.auth.signOut({ clearLocalData: true });
       notifyDataChanged();
-      if (!res.ok) {
-        await refreshState();
-        snackbar.show({ message: res.error.message });
+      const remainingSession = await s.auth.getSession();
+      if (!remainingSession) {
+        snackbar.show({ message: res.ok ? 'Đã đăng xuất.' : res.error.message });
+        if (router.canDismiss()) router.dismissAll();
+        router.replace('/auth');
         return;
       }
-      snackbar.show({ message: 'Đã đăng xuất.' });
-      router.replace('/auth');
+      await refreshState();
+      if (!res.ok) {
+        snackbar.show({ message: res.error.message });
+      }
     } finally {
       setAuthBusy(null);
     }

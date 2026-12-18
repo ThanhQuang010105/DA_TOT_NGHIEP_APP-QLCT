@@ -48,6 +48,7 @@ class FakeSupabaseBackend implements SyncSupabaseClient {
   serverClock = createStepClock('2027-01-01T10:00:00.000Z');
   enableRpc = true;
   enforceUniqueConstraints = true;
+  enforceForeignKeys = false;
   failWith: { error?: SupabaseQueryErrorLike; throwError?: Error; onOp?: 'upsert' | 'delete' | 'select' | 'rpc' } | null = null;
   delayMs = 0;
 
@@ -100,6 +101,42 @@ class FakeSupabaseBackend implements SyncSupabaseClient {
       }
       if (incoming.recurring_rule_id != null && others.some((r) => r.recurring_rule_id === incoming.recurring_rule_id && r.recurring_due_on === incoming.recurring_due_on)) {
         return { message: 'duplicate key value violates unique constraint "ux_transactions_user_recurring_occurrence"', code: '23505' };
+      }
+    }
+    return null;
+  }
+
+  private checkForeignKeyViolation(
+    table: string,
+    incoming: Record<string, unknown>,
+  ): SupabaseQueryErrorLike | null {
+    const fkSpecs: Record<string, { col: string; parent: string }[]> = {
+      recurring_rules: [
+        { col: 'wallet_id', parent: 'wallets' },
+        { col: 'category_id', parent: 'categories' },
+      ],
+      transactions: [
+        { col: 'wallet_id', parent: 'wallets' },
+        { col: 'category_id', parent: 'categories' },
+        { col: 'recurring_rule_id', parent: 'recurring_rules' },
+      ],
+      transaction_tags: [
+        { col: 'transaction_id', parent: 'transactions' },
+        { col: 'tag_id', parent: 'tags' },
+      ],
+      budgets: [{ col: 'category_id', parent: 'categories' }],
+      budget_alerts: [{ col: 'budget_id', parent: 'budgets' }],
+      goal_contributions: [{ col: 'goal_id', parent: 'goals' }],
+    };
+    for (const fk of fkSpecs[table] ?? []) {
+      const val = incoming[fk.col];
+      if (val == null) continue;
+      const parents = this.tables.get(fk.parent) ?? [];
+      if (!parents.some((p) => p.user_id === incoming.user_id && p.id === val)) {
+        return {
+          message: `insert or update on table "${table}" violates foreign key constraint "${table}_${fk.col}_fkey"`,
+          code: '23503',
+        };
       }
     }
     return null;
@@ -214,6 +251,10 @@ class FakeSupabaseBackend implements SyncSupabaseClient {
             if (self.enforceUniqueConstraints && table !== 'sync_tombstones') {
               const uniqueErr = self.checkUniqueViolation(table, incoming, list, conflictCols);
               if (uniqueErr) return { error: uniqueErr };
+            }
+            if (self.enforceForeignKeys && table !== 'sync_tombstones') {
+              const fkErr = self.checkForeignKeyViolation(table, incoming);
+              if (fkErr) return { error: fkErr };
             }
             const idx = list.findIndex((existing) =>
               conflictCols.every((c) => existing[c] === incoming[c]),
@@ -1370,4 +1411,141 @@ test('SYNC-20: bản ghi remote bị che bởi tombstone cùng lượt kéo (del
   assert.deepEqual(localTags.map((t) => ({ ...t })), [{ id: 'tag_local', name: 'Cafe', dirty: 0 }]);
   assert.equal(backend.getRows('tags').length, 1);
   assert.equal(backend.getRows('tags')[0].id, 'tag_local');
+});
+
+test('SYNC-21: sync đang chạy (in-flight) hủy sạch sẽ không ghi SQLite hay cursor nếu phiên chuyển sang null hoặc user khác', async () => {
+  const clock = createStepClock('2027-01-01T10:00:00.000Z');
+  for (const nextSession of [null, { userId: 'user-2' }] as (SyncSession | null)[]) {
+    const backend = new FakeSupabaseBackend();
+    const db = await openMigratedMemoryDb();
+    const t0 = clock.now();
+
+    await db.runAsync(
+      "INSERT INTO wallets (id, name, name_key, type, initial_balance, color, sort_order, created_at, updated_at, user_id, dirty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      ['w_local_dirty', 'Ví cục bộ', 'ví cục bộ', 'cash', 100_000, '#2E7D32', 1, t0, t0, 'user-1', 1],
+    );
+    await db.runAsync(
+      "INSERT INTO tags (id, name, name_key, created_at, updated_at, user_id, dirty) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      ['tag_keep', 'Giữ nguyên', 'giữ nguyên', t0, t0, 'user-1', 0],
+    );
+
+    backend.seedRow('wallets', {
+      user_id: 'user-1',
+      id: 'w_remote_u1',
+      name: 'Ví cloud user-1',
+      name_key: 'ví cloud user-1',
+      type: 'bank',
+      initial_balance: 500_000,
+      color: '#1976D2',
+      sort_order: 2,
+      archived_at: null,
+      created_at: t0,
+      updated_at: t0,
+    });
+    backend.seedRow('sync_tombstones', {
+      user_id: 'user-1',
+      table_name: 'tags',
+      row_id: 'tag_keep',
+      deleted_at: clock.advanceMs(1000),
+    });
+
+    let activeSession: SyncSession | null = { userId: 'user-1' };
+    const originalFrom = backend.from.bind(backend);
+    let flipped = false;
+    const racingSupabase: SyncSupabaseClient = {
+      rpc: backend.rpc.bind(backend),
+      from(table: string) {
+        if (table === 'sync_tombstones' && !flipped) {
+          flipped = true;
+          activeSession = nextSession;
+        }
+        return originalFrom(table);
+      },
+    };
+
+    const sync = createSyncService({
+      db,
+      supabase: racingSupabase,
+      getSession: async () => activeSession,
+      clock,
+    });
+
+    const res = await sync.syncNow();
+    assert.deepEqual(res, { ok: false, reason: 'unauthenticated' });
+
+    assert.equal(await db.getFirstAsync('SELECT id FROM wallets WHERE id = ?', ['w_remote_u1']), null);
+    assert.ok(await db.getFirstAsync('SELECT id FROM tags WHERE id = ?', ['tag_keep']));
+    assert.equal(backend.getRows('wallets').some((w) => w.id === 'w_local_dirty'), false);
+    assert.equal(await db.getFirstAsync('SELECT value FROM sync_state WHERE key = ?', [LAST_SERVER_CURSOR_KEY]), null);
+    assert.equal(await db.getFirstAsync('SELECT value FROM sync_state WHERE key = ?', [LAST_SYNC_AT_KEY]), null);
+  }
+});
+
+test('SYNC-22: tự phục hồi lỗi khóa ngoại 23503 khi bản ghi cha cùng user có dirty = 0 nhưng thiếu trên cloud (và chặn cha của user khác)', async () => {
+  const clock = createStepClock('2027-01-01T10:00:00.000Z');
+  const backend = new FakeSupabaseBackend();
+  backend.enforceForeignKeys = true;
+  const db = await openMigratedMemoryDb();
+  const t0 = clock.now();
+
+  // Toàn bộ cha của user-1 bị đánh dấu dirty = 0 dù chưa có trên cloud (mô phỏng lệch trạng thái)
+  await db.runAsync(
+    "INSERT INTO wallets (id, name, name_key, type, initial_balance, color, sort_order, created_at, updated_at, user_id, dirty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ['w1', 'Tiền mặt', 'tiền mặt', 'cash', 1_000_000, '#2E7D32', 1, t0, t0, 'user-1', 0],
+  );
+  await db.runAsync(
+    "UPDATE categories SET user_id = ?, dirty = 0 WHERE id = ?",
+    ['user-1', 'cat_food'],
+  );
+  // Các categories mặc định khác không liên quan cứ đánh dấu sạch để chỉ test luồng tự phục hồi 23503
+  await db.runAsync("UPDATE categories SET user_id = ?, dirty = 0 WHERE id != ?", ['user-1', 'cat_food']);
+  await db.runAsync(
+    "INSERT INTO tags (id, name, name_key, created_at, updated_at, user_id, dirty) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ['tag1', 'Cafe', 'cafe', t0, t0, 'user-1', 0],
+  );
+  await db.runAsync(
+    "INSERT INTO transactions (id, kind, wallet_id, category_id, amount, occurred_on, note, source, created_at, updated_at, user_id, dirty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ['tx_parent_clean', 'expense', 'w1', 'cat_food', 45_000, '2027-01-01', 'Cà phê sáng', 'manual', t0, t0, 'user-1', 0],
+  );
+
+  // Con dirty = 1 trỏ vào các bản ghi cha trên (bao gồm tầng ông bà: transaction_tags -> transactions -> wallets/categories)
+  await db.runAsync(
+    "INSERT INTO transactions (id, kind, wallet_id, category_id, amount, occurred_on, note, source, created_at, updated_at, user_id, dirty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ['tx_child_dirty', 'expense', 'w1', 'cat_food', 80_000, '2027-01-01', 'Ăn trưa', 'manual', t0, t0, 'user-1', 1],
+  );
+  await db.runAsync(
+    "INSERT INTO transaction_tags (transaction_id, tag_id, updated_at, user_id, dirty) VALUES (?, ?, ?, ?, ?)",
+    ['tx_parent_clean', 'tag1', t0, 'user-1', 1],
+  );
+
+  const sync = createSyncService({
+    db,
+    supabase: backend,
+    getSession: async () => ({ userId: 'user-1' }),
+    clock,
+  });
+  const res = await sync.syncNow();
+  assert.equal(res.ok, true);
+
+  assert.ok(backend.getRows('wallets').some((w) => w.id === 'w1' && w.user_id === 'user-1'));
+  assert.ok(backend.getRows('categories').some((c) => c.id === 'cat_food' && c.user_id === 'user-1'));
+  assert.ok(backend.getRows('tags').some((t) => t.id === 'tag1' && t.user_id === 'user-1'));
+  assert.ok(backend.getRows('transactions').some((tx) => tx.id === 'tx_parent_clean' && tx.user_id === 'user-1'));
+  assert.ok(backend.getRows('transactions').some((tx) => tx.id === 'tx_child_dirty' && tx.user_id === 'user-1'));
+  assert.ok(backend.getRows('transaction_tags').some((tt) => tt.transaction_id === 'tx_parent_clean' && tt.tag_id === 'tag1'));
+  assert.equal((await sync.getStatus()).pendingCount, 0);
+
+  // Bảo vệ cách ly: nếu transaction của user-1 trỏ tới wallet thuộc user-other, KHÔNG được đẩy wallet của user-other lên cloud!
+  await db.runAsync(
+    "INSERT INTO wallets (id, name, name_key, type, initial_balance, color, sort_order, created_at, updated_at, user_id, dirty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ['w_foreign', 'Ví người khác', 'ví người khác', 'cash', 999_000, '#2E7D32', 2, t0, t0, 'user-other', 0],
+  );
+  await db.runAsync(
+    "INSERT INTO transactions (id, kind, wallet_id, category_id, amount, occurred_on, note, source, created_at, updated_at, user_id, dirty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ['tx_foreign_fk', 'expense', 'w_foreign', 'cat_food', 10_000, '2027-01-01', null, 'manual', t0, t0, 'user-1', 1],
+  );
+  const badRes = await sync.syncNow();
+  assert.equal(badRes.ok, false);
+  if (!badRes.ok) assert.equal(badRes.reason, 'error');
+  assert.equal(backend.getRows('wallets').some((w) => w.id === 'w_foreign'), false);
 });
