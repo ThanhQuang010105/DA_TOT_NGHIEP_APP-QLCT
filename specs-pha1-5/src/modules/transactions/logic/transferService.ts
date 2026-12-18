@@ -109,7 +109,7 @@ export function createTransferService(deps: TransferServiceDeps): TransferServic
       if (res === 'duplicate') {
         // Bấm lưu hai lần (DEC-21, BR-F03-17): trả lần chuyển đã có, không phát sự kiện.
         const existing = await livePair(pairId);
-        return existing ? ok(toDetail(pairId, existing.out, existing.inn)) : ok(toDetail(pairId, out, inn));
+        return existing ? ok(toDetail(pairId, existing.out, existing.inn)) : fail('TRANSFER_SAVE_CONFLICT');
       }
       await emit({ action: 'create', before: null, after: snapshot(out) });
       return ok(toDetail(pairId, out, inn));

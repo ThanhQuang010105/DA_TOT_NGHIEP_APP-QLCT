@@ -138,3 +138,29 @@ test('F02-SQL-09: updateCategory chỉ đổi category_id và updated_at, giữ 
   assert.equal(await txs.updateCategory('t4', 'cat_transport', later), false);
   await assert.rejects(txs.updateCategory('t2', 'cat_salary', later), /CATEGORY_KIND_MISMATCH/); // trigger DB
 });
+
+test('F02-SQL-10: tạo thẻ gắn giao dịch và đổi tên thẻ cập nhật updated_at + dirty cho đồng bộ LWW', async () => {
+  const { tags, txs, db } = await seedTags();
+  const tx1 = (await txs.findById('t1'))!;
+  const tagRowBefore = await db.getFirstAsync<{ created_at: string; updated_at: string }>(
+    'SELECT created_at, updated_at FROM tags WHERE id = ?',
+    ['g_choi'],
+  );
+  const linkRow = await db.getFirstAsync<{ updated_at: string }>(
+    "SELECT updated_at FROM transaction_tags WHERE transaction_id = 't1' AND tag_id = 'g_choi'",
+  );
+  assert.equal(tagRowBefore?.updated_at, tx1.createdAt);
+  assert.equal(tagRowBefore?.created_at, tx1.createdAt);
+  assert.equal(linkRow?.updated_at, tx1.createdAt);
+
+  const later = '2026-11-29T06:00:00.000Z' as IsoTimestamp;
+  await db.runAsync('UPDATE tags SET dirty = 0 WHERE id = ?', ['g_choi']);
+  assert.equal(await tags.rename('g_choi', 'Đi chơi cuối tuần', 'đi chơi cuối tuần', later), true);
+  const tagRowAfter = await db.getFirstAsync<{ name: string; updated_at: string; dirty: number }>(
+    'SELECT name, updated_at, dirty FROM tags WHERE id = ?',
+    ['g_choi'],
+  );
+  assert.equal(tagRowAfter?.name, 'Đi chơi cuối tuần');
+  assert.equal(tagRowAfter?.updated_at, later);
+  assert.equal(tagRowAfter?.dirty, 1);
+});

@@ -3,8 +3,8 @@ import { daysLeftInPeriod, periodRange } from '@/core/date';
 import { DomainError } from '@/core/errors';
 import { t, type ViKey } from '@/core/i18n/vi';
 import { compareNamesVi } from '@/core/text';
-import { vnd, type AppError, type FieldError, type Id, type Result } from '@/core/types';
-import type { TransactionChangeEvent, TransactionSnapshot } from '@/modules/transactions';
+import { vnd, type AppError, type DateRange, type FieldError, type Id, type IsoDate, type Result, type Vnd } from '@/core/types';
+import type { Category, TransactionChangeEvent, TransactionSnapshot } from '@/modules/transactions';
 import type {
   Budget,
   BudgetFieldErrors,
@@ -31,11 +31,7 @@ const validationFailed = (errors: BudgetFieldErrors): Result<never> => {
 export function createBudgetService(deps: BudgetServiceDeps): BudgetService {
   const { repo, transactions, notifier, settings, clock } = deps;
 
-  async function statusOf(b: Budget): Promise<BudgetStatus> {
-    const today = clock.today();
-    const range = periodRange(b.period, today);
-    const c = await transactions.getCategory(b.categoryId);
-    const spent = await transactions.sumExpenseForCategory(b.categoryId, range);
+  function buildStatus(b: Budget, c: Category | null, spent: Vnd, today: IsoDate, range: DateRange): BudgetStatus {
     return {
       budget: b,
       category: {
@@ -53,6 +49,14 @@ export function createBudgetService(deps: BudgetServiceDeps): BudgetService {
       percent: budgetPercent(spent, b.limitAmount),
       level: budgetLevel(spent, b.limitAmount),
     };
+  }
+
+  async function statusOf(b: Budget): Promise<BudgetStatus> {
+    const today = clock.today();
+    const range = periodRange(b.period, today);
+    const c = await transactions.getCategory(b.categoryId);
+    const spent = await transactions.sumExpenseForCategory(b.categoryId, range);
+    return buildStatus(b, c, spent, today, range);
   }
 
   /**
@@ -91,7 +95,36 @@ export function createBudgetService(deps: BudgetServiceDeps): BudgetService {
 
   return {
     async list() {
-      const all = await Promise.all((await repo.list()).map(statusOf));
+      const rows = await repo.list();
+      if (rows.length === 0) return [];
+
+      let all: BudgetStatus[];
+      if (transactions.listCategories && transactions.sumByCategory) {
+        // Khử N+1 query: đọc danh mục chi 1 lần và gom tổng chi theo từng kỳ hiện có (tối đa 3 truy vấn phụ).
+        const today = clock.today();
+        const hasMonth = rows.some((r) => r.period === 'month');
+        const hasWeek = rows.some((r) => r.period === 'week');
+        const monthRange = periodRange('month', today);
+        const weekRange = periodRange('week', today);
+
+        const [categories, monthTotals, weekTotals] = await Promise.all([
+          transactions.listCategories('expense', { includeArchived: true }),
+          hasMonth ? transactions.sumByCategory('expense', monthRange) : Promise.resolve([]),
+          hasWeek ? transactions.sumByCategory('expense', weekRange) : Promise.resolve([]),
+        ]);
+        const catById = new Map(categories.map((c) => [c.id, c]));
+        const monthSpent = new Map(monthTotals.map((t) => [t.categoryId, t.total]));
+        const weekSpent = new Map(weekTotals.map((t) => [t.categoryId, t.total]));
+
+        all = rows.map((b) => {
+          const isWeek = b.period === 'week';
+          const range = isWeek ? weekRange : monthRange;
+          const spent = (isWeek ? weekSpent.get(b.categoryId) : monthSpent.get(b.categoryId)) ?? vnd(0);
+          return buildStatus(b, catById.get(b.categoryId) ?? null, spent, today, range);
+        });
+      } else {
+        all = await Promise.all(rows.map(statusOf));
+      }
       // Nhóm "Theo tháng" trước "Theo tuần" (BR-F04-16)
       return [
         ...all.filter((s) => s.budget.period === 'month').sort(byPercent),

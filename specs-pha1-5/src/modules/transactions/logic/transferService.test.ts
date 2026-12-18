@@ -104,6 +104,12 @@ test("TC-F03-69: repo trả 'duplicate' → ok với bản đã có, không phá
   assert.equal(d.outId, 'o_p1');
   assert.equal(events.length, 0);
 });
+test('F03: xung đột khi cặp đã xóa không báo lưu thành công', async () => {
+  const { svc, events } = setup(pairRows('p1', 'w_mb', 'w_cash', true));
+  assert.equal(errOf(await svc.create(input())).code, 'TRANSFER_SAVE_CONFLICT');
+  assert.equal(events.length, 0);
+});
+
 test('TC-F03-70: onChanged ném lỗi vẫn ok', async () => {
   const warn = mock.method(console, 'warn', () => {});
   const { svc } = setup([], { onChanged: () => { throw new Error('boom'); } });

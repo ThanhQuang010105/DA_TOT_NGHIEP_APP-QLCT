@@ -1,3 +1,5 @@
 // Cổng giao diện của module `goals`.
-export { GoalDetailScreen, GoalFormScreen, GoalListScreen } from './GoalScreens';
-export type { GoalUi } from './GoalScreens';
+export { GoalDetailScreen } from './GoalDetailScreen';
+export { GoalFormScreen } from './GoalFormScreen';
+export { GoalListScreen } from './GoalListScreen';
+export type { GoalUi } from './types';

@@ -85,18 +85,25 @@ export function createWalletService({ repo, settings, clock }: WalletServiceDeps
       }
       if (!value || errors.name) return validationFailed(errors);
 
-      const done = await repo.update(
-        id,
-        {
-          name: value.name,
-          nameKey: value.nameKey,
-          type: value.type,
-          initialBalance: value.initialBalance,
-          color: value.color,
-        },
-        clock.now(),
-      );
-      if (!done) return fail('WALLET_NOT_FOUND');
+      try {
+        const done = await repo.update(
+          id,
+          {
+            name: value.name,
+            nameKey: value.nameKey,
+            type: value.type,
+            initialBalance: value.initialBalance,
+            color: value.color,
+          },
+          clock.now(),
+        );
+        if (!done) return fail('WALLET_NOT_FOUND');
+      } catch (e) {
+        if (e instanceof DomainError && e.code === 'WALLET_NAME_TAKEN') {
+          return validationFailed({ name: nameTaken() });
+        }
+        throw e;
+      }
       return ok(await reload(id));
     },
 
@@ -107,7 +114,12 @@ export function createWalletService({ repo, settings, clock }: WalletServiceDeps
       if ((await repo.countActive()) <= 1) return fail('WALLET_LAST_ACTIVE');
 
       const now = clock.now();
-      await repo.setArchived(id, now, now);
+      try {
+        if (!await repo.setArchived(id, now, now)) return fail('WALLET_NOT_FOUND');
+      } catch (e) {
+        if (e instanceof DomainError && e.code === 'WALLET_LAST_ACTIVE') return fail('WALLET_LAST_ACTIVE');
+        throw e;
+      }
       if ((await settings.get('default_wallet_id')) === id) await settings.set('default_wallet_id', '');
       return ok(await reload(id));
     },
@@ -118,7 +130,7 @@ export function createWalletService({ repo, settings, clock }: WalletServiceDeps
       if (!w.archivedAt) return ok(w);
       if (await repo.findActiveByNameKey(normalizeNameKey(w.name))) return fail('WALLET_RESTORE_CONFLICT');
       try {
-        await repo.setArchived(id, null, clock.now());
+        if (!await repo.setArchived(id, null, clock.now())) return fail('WALLET_NOT_FOUND');
       } catch (e) {
         if (e instanceof DomainError && e.code === 'WALLET_RESTORE_CONFLICT') return fail('WALLET_RESTORE_CONFLICT');
         throw e;

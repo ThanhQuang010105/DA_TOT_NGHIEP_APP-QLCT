@@ -1,7 +1,7 @@
 // Thành phần cơ bản dùng chung cho mọi màn hình: Button, Banner, TextField, Card, ListRow, IconBadge, Segmented, Screen, Async...
 import { useNavigation } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { t } from '@/core/i18n/vi';
 import type { LoadState } from '../hooks';
@@ -116,21 +116,21 @@ export function TextField(props: {
   );
 }
 
-export function Card(props: { children: React.ReactNode; onPress?: () => void; testID?: string }) {
+export function Card(props: { children: React.ReactNode; onPress?: () => void; style?: StyleProp<ViewStyle>; testID?: string }) {
   if (props.onPress) {
     return (
       <Pressable
         accessibilityRole="button"
         onPress={props.onPress}
         testID={props.testID}
-        style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+        style={({ pressed }) => [styles.card, props.style, pressed && styles.cardPressed]}
       >
         {props.children}
       </Pressable>
     );
   }
   return (
-    <View style={styles.card} testID={props.testID}>
+    <View style={[styles.card, props.style]} testID={props.testID}>
       {props.children}
     </View>
   );

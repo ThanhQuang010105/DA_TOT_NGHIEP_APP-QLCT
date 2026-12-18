@@ -386,7 +386,7 @@ function StartupGate({ services }: { services: AppServices }) {
         const ok = await services.onboarding.isOnboarded();
         if (!ok) return;
         if (target.type === 'budget') {
-          router.push('/(tabs)/budgets');
+          router.push({ pathname: '/(tabs)/budgets', params: { budgetId: target.budgetId } });
         } else {
           router.push({ pathname: '/recurring', params: { ruleId: target.ruleId } } as never);
         }

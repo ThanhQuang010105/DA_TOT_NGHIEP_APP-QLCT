@@ -71,7 +71,7 @@ export interface WalletRepo {
   maxSortOrder(): Promise<number>; // 0 nếu chưa có; kể cả ví đã lưu trữ
   insert(row: NewWallet): Promise<'created' | 'duplicate'>; // duplicate khi trùng khóa chính
   update(id: Id, patch: WalletPatch, updatedAt: IsoTimestamp): Promise<boolean>;
-  /** Khôi phục trùng tên: ném DomainError('WALLET_RESTORE_CONFLICT'). */
+  /** Ném DomainError khi lưu trữ ví cuối cùng hoặc khôi phục trùng tên. */
   setArchived(id: Id, archivedAt: IsoTimestamp | null, updatedAt: IsoTimestamp): Promise<boolean>;
 }
 

@@ -367,3 +367,63 @@ test('TC-F04-61: repo ném lỗi khi đánh giá → onTransactionChanged không
   await assert.doesNotReject(svc.onTransactionChanged(created(today)));
   warn.mock.restore();
 });
+
+test('TC-F04-62: list dùng truy vấn gom (khử N+1) khi transactions hỗ trợ listCategories + sumByCategory', async () => {
+  const repo = new FakeBudgetRepo();
+  repo.rows = [
+    budget('b1', 'cat_food', 'month', 3_000_000),
+    budget('b2', 'cat_old', 'month', 1_000_000),
+    budget('b3', 'cat_transport', 'week', 500_000),
+  ];
+  let getCatCalls = 0;
+  let sumSingleCalls = 0;
+  let listCatCalls = 0;
+  const sumBatchRanges: DateRange[] = [];
+  const svc = createBudgetService({
+    repo,
+    transactions: {
+      getCategory: async () => {
+        getCatCalls += 1;
+        return null;
+      },
+      sumExpenseForCategory: async () => {
+        sumSingleCalls += 1;
+        return 0 as Vnd;
+      },
+      listCategories: async (kind, opts) => {
+        listCatCalls += 1;
+        assert.equal(kind, 'expense');
+        assert.equal(opts?.includeArchived, true);
+        return cats.filter((c) => c.kind === 'expense');
+      },
+      sumByCategory: async (kind, range) => {
+        assert.equal(kind, 'expense');
+        sumBatchRanges.push(range);
+        if (range.from === '2026-11-01') {
+          return [
+            { categoryId: 'cat_food', total: 2_550_000 as Vnd, count: 4 },
+            { categoryId: 'cat_old', total: 1_200_000 as Vnd, count: 2 },
+          ];
+        }
+        return [{ categoryId: 'cat_transport', total: 250_000 as Vnd, count: 1 }];
+      },
+    },
+    notifier: { notifyBudget: async () => {} },
+    settings: new FakeSettings({}),
+    clock: fixedClock,
+  });
+
+  const list = await svc.list();
+  assert.equal(getCatCalls, 0);
+  assert.equal(sumSingleCalls, 0);
+  assert.equal(listCatCalls, 1);
+  assert.equal(sumBatchRanges.length, 2); // 1 cho tháng, 1 cho tuần
+  assert.deepEqual(
+    list.map((s) => ({ id: s.budget.id, pct: s.percent, archived: s.category.archived })),
+    [
+      { id: 'b2', pct: 120, archived: true },
+      { id: 'b1', pct: 85, archived: false },
+      { id: 'b3', pct: 50, archived: false },
+    ],
+  );
+});
