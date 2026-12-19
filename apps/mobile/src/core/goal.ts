@@ -27,8 +27,9 @@ export function requiredPerPeriod(target: number, saved: number, periods: number
   return Math.floor((remaining + periods - 1) / periods);
 }
 
-/** `min(100, floor(saved × 100 / target))` (BR-F07-05). */
+/** `min(100, max(0, floor(saved × 100 / target)))` (BR-F07-05). */
 export function goalPercent(saved: number, target: number): number {
+  if (target <= 0 || saved <= 0) return 0;
   return Math.min(100, Math.floor((saved * 100) / target));
 }
 

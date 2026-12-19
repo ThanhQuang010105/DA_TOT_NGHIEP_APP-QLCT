@@ -76,7 +76,7 @@ export interface BudgetRepo {
   updateLimit(id: Id, limitAmount: Vnd, updatedAt: IsoTimestamp): Promise<boolean>;
   remove(id: Id): Promise<boolean>; // xóa cứng; cảnh báo xóa theo
   getAlertLevels(budgetId: Id, periodStart: IsoDate): Promise<AlertLevel[]>;
-  addAlertLevels(budgetId: Id, periodStart: IsoDate, levels: AlertLevel[], at: IsoTimestamp): Promise<void>;
+  addAlertLevels(budgetId: Id, periodStart: IsoDate, levels: AlertLevel[], at: IsoTimestamp): Promise<AlertLevel[]>;
   clearAlerts(budgetId: Id, periodStart: IsoDate): Promise<void>;
 }
 

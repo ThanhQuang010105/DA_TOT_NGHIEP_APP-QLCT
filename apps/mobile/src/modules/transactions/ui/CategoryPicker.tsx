@@ -86,7 +86,7 @@ export function CategoryPicker(props: {
 const styles = StyleSheet.create({
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   tile: {
-    width: '31.5%',
+    width: '31%',
     minHeight: 78,
     alignItems: 'center',
     justifyContent: 'center',

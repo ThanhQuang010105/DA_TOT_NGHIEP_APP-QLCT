@@ -8,9 +8,14 @@ import { bootstrapApp } from '@/config/bootstrap';
 import { createCatchUp } from '@/config/catchUp';
 import type { AppServices } from '@/config/composition';
 import { ServicesProvider } from '@/config/ServicesContext';
-import { listenForNotificationTaps, setupNotifications } from '@/config/platform';
+import {
+  listenForForegroundBudgetAlerts,
+  listenForNotificationTaps,
+  setupNotifications,
+  type ForegroundBudgetNotice,
+} from '@/config/platform';
 import { notifyDataChanged, subscribeDataChanged } from '@/shared/dataEvents';
-import { SnackbarProvider, StartupErrorScreen, useSnackbar } from '@/shared/ui';
+import { ConfirmDialog, SnackbarProvider, StartupErrorScreen, useSnackbar } from '@/shared/ui';
 import { colors } from '@/shared/theme';
 
 type Boot = { status: 'loading' } | { status: 'error'; code: string } | { status: 'ready'; services: AppServices };
@@ -75,6 +80,7 @@ export default function RootLayout() {
               contentStyle: { backgroundColor: colors.background },
             }}
           />
+          <ForegroundBudgetAlertHost />
         </SnackbarProvider>
       </ServicesProvider>
     </SafeAreaProvider>
@@ -386,7 +392,10 @@ function StartupGate({ services }: { services: AppServices }) {
         const ok = await services.onboarding.isOnboarded();
         if (!ok) return;
         if (target.type === 'budget') {
-          router.push({ pathname: '/(tabs)/budgets', params: { budgetId: target.budgetId } });
+          router.push({
+            pathname: '/(tabs)/budgets',
+            params: { budgetId: target.budgetId, highlightKey: String(Date.now()) },
+          });
         } else {
           router.push({ pathname: '/recurring', params: { ruleId: target.ruleId } } as never);
         }
@@ -408,6 +417,57 @@ function StartupGate({ services }: { services: AppServices }) {
   }, [services, router, snackbar]);
 
   return null;
+}
+
+/**
+ * Hiển thị modal cảnh báo ngân sách khi app đang mở (foreground).
+ * Đặt sau `<Stack />` và trễ nhẹ 350ms để không xung đột khi modal thêm giao dịch đang đóng (`router.back()`).
+ */
+function ForegroundBudgetAlertHost() {
+  const router = useRouter();
+  const [queue, setQueue] = useState<ForegroundBudgetNotice[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const unlisten = listenForForegroundBudgetAlerts((notice) => {
+      const timer = setTimeout(() => {
+        if (!alive) return;
+        setQueue((prev) => [...prev, notice]);
+      }, 350);
+      timers.push(timer);
+    });
+    return () => {
+      alive = false;
+      timers.forEach(clearTimeout);
+      unlisten();
+    };
+  }, []);
+
+  const activeAlert = queue[0] ?? null;
+  const dismissAlert = () => setQueue((prev) => prev.slice(1));
+  const openAlertBudget = () => {
+    const current = activeAlert;
+    dismissAlert();
+    if (!current) return;
+    router.push({
+      pathname: '/(tabs)/budgets',
+      params: { budgetId: current.budgetId, highlightKey: String(Date.now()) },
+    });
+  };
+
+  return (
+    <ConfirmDialog
+      visible={activeAlert !== null}
+      title={activeAlert?.title ?? ''}
+      body={activeAlert?.body ?? ''}
+      confirmLabel={t('budget.alertModal.viewAction')}
+      cancelLabel={t('common.close')}
+      destructive={activeAlert?.level === 'over'}
+      onCancel={dismissAlert}
+      onConfirm={openAlertBudget}
+    />
+  );
 }
 
 const styles = StyleSheet.create({

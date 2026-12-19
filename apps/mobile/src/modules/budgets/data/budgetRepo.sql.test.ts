@@ -69,3 +69,21 @@ test('F04-SQL-06: addAlertLevels với mức sai vẫn báo lỗi CHECK (không 
   await repo.insert(b('b1'));
   await assert.rejects(repo.addAlertLevels('b1', D('2026-11-01'), ['sai' as never], T), /CHECK/);
 });
+
+test('F04-SQL-07: addAlertLevels ghi đúng updated_at và chỉ trả về mức mới chèn', async () => {
+  const { repo, db } = await setup();
+  await repo.insert(b('b1'));
+  assert.deepEqual(await repo.addAlertLevels('b1', D('2026-11-01'), ['warn'], T), ['warn']);
+  assert.deepEqual(await repo.addAlertLevels('b1', D('2026-11-01'), ['warn', 'over'], T), ['over']);
+  const rows = await db.getAllAsync<{ level: string; updated_at: string }>(
+    'SELECT level, updated_at FROM budget_alerts WHERE budget_id = ? ORDER BY level',
+    ['b1'],
+  );
+  assert.deepEqual(
+    rows.map((r) => ({ level: r.level, updated_at: r.updated_at })),
+    [
+      { level: 'over', updated_at: T },
+      { level: 'warn', updated_at: T },
+    ],
+  );
+});

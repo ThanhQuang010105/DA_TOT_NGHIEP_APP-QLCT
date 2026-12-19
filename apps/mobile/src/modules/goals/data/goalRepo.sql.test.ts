@@ -70,3 +70,13 @@ test('F07-SQL-05: xóa mục tiêu xóa luôn các lần ghi của nó (CASCADE)
   await db.runAsync("DELETE FROM goals WHERE id = 'g2'");
   assert.equal((await db.getFirstAsync<{ n: number }>('SELECT count(*) AS n FROM goal_contributions'))!.n, 3);
 });
+
+test('F07-SQL-06: insertContribution ghi đúng updated_at = createdAt cho đồng bộ LWW', async () => {
+  const { db } = await seed();
+  const row = await db.getFirstAsync<{ created_at: string; updated_at: string }>(
+    "SELECT created_at, updated_at FROM goal_contributions WHERE id = 'c1'",
+  );
+  assert.ok(row);
+  assert.equal(row.updated_at, row.created_at);
+  assert.notEqual(row.updated_at, '1970-01-01T00:00:00.000Z');
+});

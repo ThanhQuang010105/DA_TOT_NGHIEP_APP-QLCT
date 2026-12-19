@@ -33,6 +33,9 @@ export function Button(props: {
       ]}
     >
       <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.85}
         style={[
           styles.btnText,
           v === 'secondary' && { color: colors.onSurface },
@@ -282,7 +285,7 @@ export function useDiscardGuard(dirty: boolean): React.ReactElement {
 const styles = StyleSheet.create({
   btn: {
     minHeight: 50,
-    paddingHorizontal: 20,
+    paddingHorizontal: 14,
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',

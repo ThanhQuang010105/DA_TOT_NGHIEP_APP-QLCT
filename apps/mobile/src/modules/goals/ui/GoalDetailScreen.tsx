@@ -32,6 +32,7 @@ export function GoalDetailScreen(props: { ui: GoalUi; id: string }) {
   const [sheet, setSheet] = useState<'deposit' | 'withdraw' | null>(null);
   const [delId, setDelId] = useState<string | null>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
+  const [acting, setActing] = useState(false);
 
   const { state, reload } = useLoad(async () => {
     const p = await ui.goals.get(props.id);
@@ -100,51 +101,72 @@ export function GoalDetailScreen(props: { ui: GoalUi; id: string }) {
                 </Text>
               </View>
 
-              <View style={styles.actionRow}>
-                {!archived ? (
-                  <View style={styles.actionPrimary}>
-                    <Button testID="goal-deposit" label={t('goal.detail.deposit')} onPress={() => setSheet('deposit')} />
-                  </View>
-                ) : null}
-                {!archived ? (
-                  <View style={styles.actionPrimary}>
-                    <Button testID="goal-withdraw" variant="secondary" label={t('goal.detail.withdraw')} onPress={() => setSheet('withdraw')} />
-                  </View>
-                ) : null}
-                <View style={styles.actionCompact}>
+              {archived ? (
+                <View style={styles.actionsWrap}>
                   <Button
-                    testID="goal-edit"
-                    variant="secondary"
-                    label={t('common.edit')}
-                    onPress={() => router.push(`/goals/edit?id=${p.goal.id}`)}
+                    testID="goal-restore"
+                    label={t('goal.detail.restore')}
+                    disabled={acting}
+                    onPress={async () => {
+                      if (acting) return;
+                      setActing(true);
+                      try {
+                        const r = await ui.goals.restore(p.goal.id);
+                        if (!r.ok) return void snackbar.show({ message: r.error.message });
+                        notifyDataChanged();
+                        snackbar.show({ message: t('goal.detail.restoreSuccess') });
+                        reload();
+                      } catch {
+                        snackbar.show({ message: t('common.unknownError') });
+                      } finally {
+                        setActing(false);
+                      }
+                    }}
                   />
                 </View>
-                {!archived ? (
-                  <View style={styles.actionCompact}>
-                    <Button
-                      testID="goal-detail-archive"
-                      variant="secondary"
-                      label={t('goal.detail.archive')}
-                      onPress={() => setConfirmArchive(true)}
-                    />
+              ) : (
+                <View style={styles.actionsWrap}>
+                  <View style={styles.actionRow}>
+                    <View style={styles.actionHalf}>
+                      <Button
+                        testID="goal-deposit"
+                        label={t('goal.detail.deposit')}
+                        disabled={acting}
+                        onPress={() => setSheet('deposit')}
+                      />
+                    </View>
+                    <View style={styles.actionHalf}>
+                      <Button
+                        testID="goal-withdraw"
+                        variant="secondary"
+                        label={t('goal.detail.withdraw')}
+                        disabled={acting || p.saved <= 0}
+                        onPress={() => setSheet('withdraw')}
+                      />
+                    </View>
                   </View>
-                ) : (
-                  <View style={styles.actionPrimary}>
-                    <Button
-                      testID="goal-restore"
-                      label={t('goal.detail.restore')}
-                      onPress={async () => {
-                        const r = await ui.goals.restore(p.goal.id);
-                        if (r.ok) {
-                          notifyDataChanged();
-                          snackbar.show({ message: t('goal.detail.restoreSuccess') });
-                          reload();
-                        }
-                      }}
-                    />
+                  <View style={styles.actionRow}>
+                    <View style={styles.actionHalf}>
+                      <Button
+                        testID="goal-edit"
+                        variant="secondary"
+                        label={t('common.edit')}
+                        disabled={acting}
+                        onPress={() => router.push(`/goals/edit?id=${p.goal.id}`)}
+                      />
+                    </View>
+                    <View style={styles.actionHalf}>
+                      <Button
+                        testID="goal-detail-archive"
+                        variant="secondary"
+                        label={t('goal.detail.archive')}
+                        disabled={acting}
+                        onPress={() => setConfirmArchive(true)}
+                      />
+                    </View>
                   </View>
-                )}
-              </View>
+                </View>
+              )}
 
               <SectionHeader title={t('goal.detail.historyTitle')} />
               {contributions.length === 0 ? (
@@ -167,9 +189,18 @@ export function GoalDetailScreen(props: { ui: GoalUi; id: string }) {
                         />
                       }
                       right={
-                        <Pressable accessibilityRole="button" onPress={() => setDelId(c.id)} style={styles.delBtn}>
-                          <Text style={styles.del}>{t('common.delete')}</Text>
-                        </Pressable>
+                        !archived ? (
+                          <Pressable
+                            testID={`goal-contribution-delete-${c.id}`}
+                            accessibilityRole="button"
+                            hitSlop={8}
+                            disabled={acting}
+                            onPress={() => setDelId(c.id)}
+                            style={styles.delBtn}
+                          >
+                            <Text style={styles.del}>{t('common.delete')}</Text>
+                          </Pressable>
+                        ) : undefined
                       }
                     />
                   ))}
@@ -205,11 +236,19 @@ export function GoalDetailScreen(props: { ui: GoalUi; id: string }) {
                 onCancel={() => setConfirmArchive(false)}
                 onConfirm={async () => {
                   setConfirmArchive(false);
-                  const r = await ui.goals.archive(p.goal.id);
-                  if (!r.ok) return void snackbar.show({ message: r.error.message });
-                  notifyDataChanged();
-                  snackbar.show({ message: t('goal.form.archiveSuccess') });
-                  reload();
+                  if (acting) return;
+                  setActing(true);
+                  try {
+                    const r = await ui.goals.archive(p.goal.id);
+                    if (!r.ok) return void snackbar.show({ message: r.error.message });
+                    notifyDataChanged();
+                    snackbar.show({ message: t('goal.form.archiveSuccess') });
+                    reload();
+                  } catch {
+                    snackbar.show({ message: t('common.unknownError') });
+                  } finally {
+                    setActing(false);
+                  }
                 }}
               />
               <ConfirmDialog
@@ -223,12 +262,22 @@ export function GoalDetailScreen(props: { ui: GoalUi; id: string }) {
                 onConfirm={async () => {
                   const id = delId;
                   setDelId(null);
-                  if (!id) return;
-                  const r = await ui.goals.removeContribution(p.goal.id, id);
-                  if (!r.ok) return void snackbar.show({ message: r.error.message });
-                  notifyDataChanged();
-                  snackbar.show({ message: t('goal.detail.deleteContributionSuccess') });
-                  reload();
+                  if (!id || acting) return;
+                  setActing(true);
+                  try {
+                    const r = await ui.goals.removeContribution(p.goal.id, id);
+                    if (!r.ok) return void snackbar.show({ message: r.error.message });
+                    notifyDataChanged();
+                    celebrate(p, r.value);
+                    if (!(p.status !== 'achieved' && r.value.status === 'achieved')) {
+                      snackbar.show({ message: t('goal.detail.deleteContributionSuccess') });
+                    }
+                    reload();
+                  } catch {
+                    snackbar.show({ message: t('common.unknownError') });
+                  } finally {
+                    setActing(false);
+                  }
                 }}
               />
             </View>
@@ -262,9 +311,9 @@ const styles = StyleSheet.create({
   },
   statChipText: { fontSize: 12, fontWeight: '600', color: colors.onSurface, ...tabular },
   heroMeta: { fontSize: 12, color: colors.muted, lineHeight: 18 },
-  actionRow: { flexDirection: 'row', gap: 8, marginBottom: 14, flexWrap: 'wrap' },
-  actionPrimary: { flex: 1, minWidth: 104 },
-  actionCompact: { flex: 0.8, minWidth: 84 },
+  actionsWrap: { gap: 8, marginBottom: 14 },
+  actionRow: { flexDirection: 'row', gap: 8 },
+  actionHalf: { flex: 1 },
   emptyHistory: { fontSize: 12, color: colors.muted, textAlign: 'center', paddingVertical: 12 },
   historyList: {
     borderRadius: sizes.radiusCard,
@@ -274,6 +323,6 @@ const styles = StyleSheet.create({
     borderColor: colors.surfaceContainerHigh,
     ...shadow,
   },
-  delBtn: { minHeight: 36, paddingHorizontal: 10, justifyContent: 'center' },
+  delBtn: { minHeight: 44, paddingHorizontal: 10, justifyContent: 'center' },
   del: { fontSize: 13, fontWeight: '700', color: colors.danger },
 });

@@ -17,25 +17,32 @@ import type { BudgetUi } from './types';
 const tone = (s: BudgetStatus): Tone => (s.level === 'over' ? 'danger' : s.level === 'warn' ? 'warning' : 'primary');
 
 /** SCR-40: danh sách ngân sách, thẻ tóm tắt tổng quan, chỉ báo tốc độ chi và deep link highlight. */
-export function BudgetListScreen(props: { ui: BudgetUi; highlightBudgetId?: string }) {
+export function BudgetListScreen(props: { ui: BudgetUi; highlightBudgetId?: string; highlightKey?: string }) {
   const router = useRouter();
   const { state, reload } = useLoad(() => props.ui.budgets.list());
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const cardYRef = useRef<Record<string, number>>({});
+  const handledKeyRef = useRef<string | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [layoutTick, setLayoutTick] = useState(0);
 
   useEffect(() => {
     const targetId = props.highlightBudgetId;
     if (!targetId || state.status !== 'ready') return;
-    if (!state.data.some((s) => s.budget.id === targetId)) return; // 10 §4: đích không còn thì mở danh sách bình thường
+    const token = `${targetId}:${props.highlightKey ?? ''}`;
+    if (handledKeyRef.current === token) return;
+    if (!state.data.some((s) => s.budget.id === targetId)) {
+      handledKeyRef.current = token;
+      return; // 10 §4: đích không còn thì mở danh sách bình thường
+    }
     const y = cardYRef.current[targetId];
     if (y === undefined) return;
+    handledKeyRef.current = token;
     scrollRef.current?.scrollTo({ y: Math.max(0, y - 16), animated: true });
     setHighlightedId(targetId);
     const timer = setTimeout(() => setHighlightedId((cur) => (cur === targetId ? null : cur)), 3000);
     return () => clearTimeout(timer);
-  }, [props.highlightBudgetId, state, layoutTick]);
+  }, [props.highlightBudgetId, props.highlightKey, state, layoutTick]);
 
   const today = props.ui.today();
 
@@ -47,6 +54,7 @@ export function BudgetListScreen(props: { ui: BudgetUi; highlightBudgetId?: stri
           <Pressable
             testID="budget-add"
             accessibilityRole="button"
+            hitSlop={6}
             onPress={() => router.push('/budgets/edit')}
             style={({ pressed }) => [styles.addPill, pressed && styles.pressed]}
           >
@@ -61,6 +69,7 @@ export function BudgetListScreen(props: { ui: BudgetUi; highlightBudgetId?: stri
             if (list.length === 0) {
               return (
                 <EmptyState
+                  testID="budget-empty"
                   icon="account-balance-wallet"
                   message={t('budget.list.empty')}
                   actionLabel={t('budget.list.emptyAction')}
@@ -125,7 +134,12 @@ export function BudgetListScreen(props: { ui: BudgetUi; highlightBudgetId?: stri
                     </View>
                     <ProgressBar percent={s.percent} tone={tone(s)} />
                     <View style={styles.footerMeta}>
-                      <Text style={styles.spentText}>
+                      <Text
+                        style={styles.spentText}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.85}
+                      >
                         {tf('budget.list.spentOfLimit', {
                           spent: formatVnd(s.spent),
                           limit: formatVnd(s.budget.limitAmount),
@@ -248,9 +262,9 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   addPillText: { fontSize: 13, fontWeight: '700', color: colors.onPrimary },
-  summaryHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
-  summaryTitle: { fontSize: 13, fontWeight: '600', color: colors.muted },
-  summaryPct: { fontSize: 15, fontWeight: '800', color: colors.primaryStrong, ...tabular },
+  summaryHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 },
+  summaryTitle: { flex: 1, fontSize: 13, fontWeight: '600', color: colors.muted },
+  summaryPct: { flexShrink: 0, fontSize: 15, fontWeight: '800', color: colors.primaryStrong, ...tabular },
   summaryAmount: { fontSize: 16, fontWeight: '700', color: colors.onSurface, marginBottom: 10, ...tabular },
   summaryPills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
   summaryChip: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
@@ -262,14 +276,14 @@ const styles = StyleSheet.create({
   chipOver: { backgroundColor: colors.errorContainer },
   chipOverText: { color: colors.onErrorContainer },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
-  headText: { flex: 1 },
+  headText: { flex: 1, minWidth: 0 },
   name: { fontSize: 16, fontWeight: '700', color: colors.onSurface },
   subTop: { fontSize: 12, color: colors.muted, marginTop: 2, ...tabular },
-  statusPill: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999 },
+  statusPill: { flexShrink: 0, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999 },
   statusText: { fontSize: 11, fontWeight: '700' },
-  footerMeta: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 },
-  spentText: { fontSize: 12, fontWeight: '500', color: colors.muted, ...tabular },
-  pctText: { fontSize: 13, fontWeight: '800', color: colors.primaryStrong, ...tabular },
+  footerMeta: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 8 },
+  spentText: { flex: 1, fontSize: 12, fontWeight: '500', color: colors.muted, ...tabular },
+  pctText: { flexShrink: 0, fontSize: 13, fontWeight: '800', color: colors.primaryStrong, ...tabular },
   pctOver: { color: colors.danger },
   pctWarn: { color: colors.warning },
   paceRow: {
@@ -281,5 +295,5 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.surfaceContainerHigh,
   },
-  paceText: { fontSize: 12, fontWeight: '600', color: colors.warning },
+  paceText: { flex: 1, fontSize: 12, fontWeight: '600', color: colors.warning },
 });

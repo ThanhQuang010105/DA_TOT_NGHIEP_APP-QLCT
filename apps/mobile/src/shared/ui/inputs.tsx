@@ -1,12 +1,15 @@
 // Ô nhập và thành phần hiển thị định lượng: MoneyInput, DateField, Chip, ProgressBar, AmountText, SectionHeader (10 §8).
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { addDays, formatDate, parseDisplayDate } from '@/core/date';
+import { addDays, addMonthsClamped, endOfMonth, formatDate, isIsoDate, monthLabel, parseDisplayDate, startOfMonth, startOfWeek } from '@/core/date';
 import { t } from '@/core/i18n/vi';
 import { formatAmountDigits, formatSignedVnd, parseAmountText } from '@/core/money';
 import type { IsoDate, TransactionKind } from '@/core/types';
 import { Icon } from '../Icon';
 import { colors, shadow, sizes, tabular, toneColor, type Tone } from '../theme';
+import { BottomSheet } from './feedback';
+
+const WEEKDAY_SHORT = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] as const;
 
 const MAX_DIGITS = 11; // 99.999.999.999 có 11 chữ số; chữ số thứ 12 bị bỏ khi gõ (BR-F01-02)
 
@@ -89,8 +92,8 @@ export function Chip(props: { label: string; selected?: boolean; onPress: () => 
 }
 
 /**
- * Ô ngày: hiện `dd/MM/yyyy`, có chip "Hôm nay/Hôm qua" và biểu tượng lịch.
- * `onChange` nhận IsoDate nếu gõ đúng; nếu gõ dở/sai thì nhận NGUYÊN chuỗi gõ để `logic` trả lỗi DATE_INVALID.
+ * Ô ngày: hiện `dd/MM/yyyy`, có bộ chọn lịch trực quan (BottomSheet), chip "Hôm nay/Hôm qua" và vẫn hỗ trợ gõ tay.
+ * `onChange` nhận IsoDate nếu chọn/gõ đúng; nếu gõ dở/sai thì nhận NGUYÊN chuỗi gõ để `logic` trả lỗi DATE_INVALID.
  */
 export function DateField(props: {
   label: string;
@@ -98,48 +101,179 @@ export function DateField(props: {
   today: IsoDate;
   onChange: (value: string) => void;
   quick?: ('today' | 'yesterday')[];
+  minDate?: IsoDate;
+  editable?: boolean;
   error?: string;
   testID?: string;
 }) {
   const id = props.testID ?? 'date-field';
+  const editable = props.editable ?? true;
   const [text, setText] = useState<string | null>(null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [viewMonth, setViewMonth] = useState<IsoDate>(() =>
+    startOfMonth(isIsoDate(props.value) ? (props.value as IsoDate) : props.today),
+  );
   const shown = text ?? (/^\d{4}-\d{2}-\d{2}$/.test(props.value) ? formatDate(props.value as IsoDate) : props.value);
   const quick = props.quick ?? ['today', 'yesterday'];
+
   const pick = (d: IsoDate) => {
     setText(null);
+    setCalendarOpen(false);
     props.onChange(d);
   };
+
+  const openCalendar = () => {
+    if (!editable) return;
+    setViewMonth(startOfMonth(isIsoDate(props.value) ? (props.value as IsoDate) : props.today));
+    setCalendarOpen(true);
+  };
+
+  const firstOfMonth = startOfMonth(viewMonth);
+  const lastOfMonth = endOfMonth(viewMonth);
+  const gridStart = startOfWeek(firstOfMonth);
+  const cells: IsoDate[] = [];
+  for (let i = 0; i < 42; i++) {
+    const d = addDays(gridStart, i);
+    if (i >= 35 && d > lastOfMonth && i % 7 === 0) break;
+    cells.push(d);
+  }
+  const currentMonthPrefix = firstOfMonth.slice(0, 7);
+
   return (
     <View style={styles.field}>
       {props.label ? <Text style={styles.label}>{props.label}</Text> : null}
-      <View style={[styles.inputWrap, props.error ? styles.inputError : null]}>
-        <Icon name="calendar-today" size={18} color={colors.muted} />
+      <View
+        style={[
+          styles.inputWrap,
+          props.error ? styles.inputError : null,
+          !editable && styles.inputReadonly,
+        ]}
+      >
+        <Pressable
+          testID={`${id}-calendar`}
+          accessibilityRole="button"
+          accessibilityLabel={t('date.picker.open')}
+          disabled={!editable}
+          onPress={openCalendar}
+          hitSlop={8}
+          style={styles.calendarBtn}
+        >
+          <Icon name="calendar-today" size={18} color={editable ? colors.primaryStrong : colors.muted} />
+        </Pressable>
         <TextInput
           testID={`${id}-input`}
           value={shown}
           placeholder="dd/MM/yyyy"
           placeholderTextColor={colors.outline}
+          editable={editable}
           keyboardType="numbers-and-punctuation"
           onChangeText={(v) => {
             setText(v);
             props.onChange(parseDisplayDate(v) ?? v);
           }}
           onBlur={() => setText(null)}
-          style={[styles.inputField, { marginLeft: 8 }]}
+          style={[styles.inputField, { marginLeft: 4 }]}
           accessibilityLabel={props.label || 'Ngày'}
         />
+        {editable ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('date.picker.open')}
+            onPress={openCalendar}
+            hitSlop={8}
+            style={styles.calendarTrigger}
+          >
+            <Icon name="expand-more" size={20} color={colors.muted} />
+          </Pressable>
+        ) : null}
       </View>
       {quick.length > 0 ? (
         <View style={styles.row}>
           {quick.includes('today') ? (
-            <Chip testID={`${id}-today`} label={t('common.today')} selected={props.value === props.today} onPress={() => pick(props.today)} />
+            <Chip testID={`${id}-today`} label={t('common.today')} selected={props.value === props.today} onPress={() => editable && pick(props.today)} />
           ) : null}
           {quick.includes('yesterday') ? (
-            <Chip testID={`${id}-yesterday`} label={t('common.yesterday')} selected={props.value === addDays(props.today, -1)} onPress={() => pick(addDays(props.today, -1))} />
+            <Chip testID={`${id}-yesterday`} label={t('common.yesterday')} selected={props.value === addDays(props.today, -1)} onPress={() => editable && pick(addDays(props.today, -1))} />
           ) : null}
         </View>
       ) : null}
       {props.error ? <Text style={styles.error} testID={`${id}-error`}>{props.error}</Text> : null}
+
+      <BottomSheet visible={calendarOpen} onClose={() => setCalendarOpen(false)}>
+        <View style={styles.calHeader}>
+          <Pressable
+            testID={`${id}-cal-prev`}
+            accessibilityRole="button"
+            accessibilityLabel={t('date.picker.prevMonth')}
+            onPress={() => setViewMonth(startOfMonth(addMonthsClamped(firstOfMonth, -1)))}
+            style={styles.calNavBtn}
+          >
+            <Icon name="chevron-left" size={22} color={colors.onSurface} />
+          </Pressable>
+          <Text style={styles.calMonthTitle}>{monthLabel(firstOfMonth)}</Text>
+          <Pressable
+            testID={`${id}-cal-next`}
+            accessibilityRole="button"
+            accessibilityLabel={t('date.picker.nextMonth')}
+            onPress={() => setViewMonth(startOfMonth(addMonthsClamped(firstOfMonth, 1)))}
+            style={styles.calNavBtn}
+          >
+            <Icon name="chevron-right" size={22} color={colors.onSurface} />
+          </Pressable>
+        </View>
+        <View style={styles.calWeekRow}>
+          {WEEKDAY_SHORT.map((w) => (
+            <Text key={w} style={styles.calWeekday}>
+              {w}
+            </Text>
+          ))}
+        </View>
+        <View style={styles.calGrid}>
+          {cells.map((d) => {
+            const inMonth = d.slice(0, 7) === currentMonthPrefix;
+            const selected = d === props.value;
+            const isToday = d === props.today;
+            const disabled = props.minDate !== undefined && d < props.minDate;
+            return (
+              <Pressable
+                key={d}
+                testID={`${id}-cal-day-${d}`}
+                disabled={disabled}
+                accessibilityRole="button"
+                accessibilityState={{ selected, disabled }}
+                onPress={() => !disabled && pick(d)}
+                style={[
+                  styles.calCell,
+                  isToday && !selected && styles.calCellToday,
+                  selected && styles.calCellSelected,
+                  disabled && styles.calCellDisabled,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.calDayText,
+                    !inMonth && styles.calDayMuted,
+                    isToday && !selected && styles.calDayToday,
+                    selected && styles.calDaySelected,
+                  ]}
+                >
+                  {Number(d.slice(8, 10))}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        {!props.minDate || props.today >= props.minDate ? (
+          <View style={styles.calFooter}>
+            <Chip
+              testID={`${id}-cal-today`}
+              label={t('common.today')}
+              selected={props.value === props.today}
+              onPress={() => pick(props.today)}
+            />
+          </View>
+        ) : null}
+      </BottomSheet>
     </View>
   );
 }
@@ -252,4 +386,35 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: 16, fontWeight: '700', color: colors.onSurface, letterSpacing: -0.2 },
   sectionAction: { minHeight: 40, flexDirection: 'row', alignItems: 'center', paddingLeft: 8 },
   sectionActionText: { color: colors.primaryStrong, fontSize: 13, fontWeight: '600' },
+  inputReadonly: { backgroundColor: colors.surfaceContainerLow },
+  calendarBtn: { minWidth: 32, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
+  calendarTrigger: { minWidth: 32, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
+  calHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  calNavBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceContainerLow,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calMonthTitle: { fontSize: 16, fontWeight: '700', color: colors.onSurface },
+  calWeekRow: { flexDirection: 'row', marginBottom: 6 },
+  calWeekday: { width: '14.28%', textAlign: 'center', fontSize: 12, fontWeight: '700', color: colors.muted },
+  calGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  calCell: {
+    width: '14.28%',
+    height: 42,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calCellToday: { borderWidth: 1, borderColor: colors.primary },
+  calCellSelected: { backgroundColor: colors.primary },
+  calCellDisabled: { opacity: 0.28 },
+  calDayText: { fontSize: 14, fontWeight: '600', color: colors.onSurface, ...tabular },
+  calDayMuted: { color: colors.outline, fontWeight: '400' },
+  calDayToday: { color: colors.primaryStrong, fontWeight: '700' },
+  calDaySelected: { color: colors.onPrimary, fontWeight: '700' },
+  calFooter: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 12 },
 });

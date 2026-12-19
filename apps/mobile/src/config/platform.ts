@@ -2,9 +2,10 @@
 export {
   ensurePermission,
   getPermission,
+  listenForForegroundBudgetAlerts,
   listenForNotificationTaps,
   openSystemNotificationSettings,
   setupNotifications,
 } from '@/infra/notifications';
-export type { NotificationTarget, PermissionResult } from '@/infra/notifications';
+export type { ForegroundBudgetNotice, NotificationTarget, PermissionResult } from '@/infra/notifications';
 export { SETTING_DEFAULTS } from '@/infra/settings';

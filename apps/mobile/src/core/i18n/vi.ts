@@ -164,6 +164,7 @@ export const vi = {
   'budget.notice.title': 'Ngân sách {name}',
   'budget.notice.warn': 'Đã dùng {percent}% ({spent}/{limit}) trong {period}.',
   'budget.notice.over': 'Đã vượt hạn mức: {spent}/{limit} ({percent}%) trong {period}.',
+  'budget.alertModal.viewAction': 'Xem ngân sách',
   'budget.list.add': 'Thêm',
   'budget.list.loadError': 'Không tải được ngân sách.',
   'budget.list.empty': 'Chưa có ngân sách. Đặt hạn mức theo danh mục để được cảnh báo sớm khi chi tiêu gần chạm ngưỡng.',
@@ -178,7 +179,7 @@ export const vi = {
   'budget.list.sectionWeek': 'Ngân sách tuần ({from} – {to})',
   'budget.list.status.over': 'Vượt hạn mức',
   'budget.list.status.warn': 'Sắp hết',
-  'budget.list.status.safe': 'Trong tầm kiểm soát',
+  'budget.list.status.safe': 'An toàn',
   'budget.list.archivedSuffix': ' (đã lưu trữ)',
   'budget.list.remaining': 'Còn lại {amount} · {days} ngày cuối kỳ',
   'budget.list.exceeded': 'Đã vượt {amount}',
@@ -201,6 +202,9 @@ export const vi = {
   'budget.form.saveSuccess.edit': 'Đã lưu thay đổi',
   'budget.form.saveError': 'Không lưu được ngân sách. Vui lòng thử lại.',
   'budget.form.deleteSuccess': 'Đã xóa ngân sách',
+  'budget.form.deleteError': 'Không xóa được ngân sách. Vui lòng thử lại.',
+  'budget.route.createTitle': 'Thêm ngân sách',
+  'budget.route.editTitle': 'Sửa ngân sách',
 
   // Định kỳ và nhắc hóa đơn (F06)
   'error.RECURRING_NAME_REQUIRED': 'Vui lòng nhập tên.',
@@ -232,6 +236,7 @@ export const vi = {
   'error.GOAL_TARGET_NOT_POSITIVE': 'Số tiền mục tiêu phải lớn hơn 0.',
   'error.GOAL_TARGET_TOO_LARGE': 'Số tiền mục tiêu tối đa là 99.999.999.999đ.',
   'error.GOAL_START_AFTER_DEADLINE': 'Ngày bắt đầu phải trước thời hạn.',
+  'error.GOAL_START_IN_PAST': 'Ngày bắt đầu không được trước hôm nay.',
   'error.GOAL_DEADLINE_NOT_FUTURE': 'Thời hạn phải sau hôm nay.',
   'error.GOAL_DEADLINE_TOO_FAR': 'Thời hạn tối đa 10 năm tới.',
   'error.GOAL_PERIOD_INVALID': 'Kỳ tích không hợp lệ.',
@@ -305,6 +310,11 @@ export const vi = {
   'goal.sheet.dateLabel': 'Ngày ghi nhận',
   'goal.sheet.noteLabel': 'Ghi chú (không bắt buộc)',
   'goal.sheet.saveError': 'Không lưu được. Vui lòng thử lại.',
+  'goal.route.listTitle': 'Mục tiêu tiết kiệm',
+  'goal.route.createTitle': 'Thêm mục tiêu',
+  'goal.route.editTitle': 'Sửa mục tiêu',
+  'goal.route.detailTitle': 'Mục tiêu',
+  'goal.form.archivedBanner': 'Mục tiêu đang được lưu trữ. Hãy khôi phục trước khi chỉnh sửa.',
 
   // Điều hướng và màn hình nền (10)
   'nav.tab.home': 'Tổng quan',
@@ -319,6 +329,9 @@ export const vi = {
   'placeholder.pending': 'Màn hình này sẽ được làm ở nhiệm vụ sau.',
   'dev.fabPending': 'Màn hình thêm giao dịch chưa có (T22).',
   'date.field.invalid': 'Ngày không hợp lệ.',
+  'date.picker.open': 'Chọn ngày trên lịch',
+  'date.picker.prevMonth': 'Tháng trước',
+  'date.picker.nextMonth': 'Tháng sau',
 
   // Biểu mẫu giao dịch & Chọn danh mục (SCR-10, SCR-11, SCR-24)
   'tx.entryMode.manual': 'Nhập thủ công',

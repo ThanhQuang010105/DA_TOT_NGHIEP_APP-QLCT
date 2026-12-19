@@ -215,3 +215,7 @@ test('F07-EXTRA-05: xóa lần ghi của mục tiêu khác → CONTRIBUTION_NOT_
   const { svc } = setup([g1(), makeGoal({ id: 'g2' })], [dep('c1', 5, { goalId: 'g2' })]);
   assert.equal(errOf(await svc.removeContribution('g1', 'c1')).code, 'CONTRIBUTION_NOT_FOUND');
 });
+test('F07-EXTRA-06: xóa lần ghi của mục tiêu đã lưu trữ → GOAL_ARCHIVED_READONLY', async () => {
+  const { svc } = setup([makeGoal({ id: 'g1', archivedAt: FIXED_NOW })], [dep('c1', 500_000)]);
+  assert.equal(errOf(await svc.removeContribution('g1', 'c1')).code, 'GOAL_ARCHIVED_READONLY');
+});

@@ -89,15 +89,18 @@ export function createBudgetRepo(db: SqlDb): BudgetRepo {
     },
 
     async addAlertLevels(budgetId, periodStart, levels, at) {
+      const inserted: AlertLevel[] = [];
       await db.withTransactionAsync(async () => {
         for (const level of levels) {
           // ON CONFLICT DO NOTHING (không dùng INSERT OR IGNORE: nó nuốt cả lỗi CHECK).
-          await db.runAsync(
-            'INSERT INTO budget_alerts (budget_id, period_start, level, notified_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING',
-            [budgetId, periodStart, level, at],
+          const res = await db.runAsync(
+            'INSERT INTO budget_alerts (budget_id, period_start, level, notified_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING',
+            [budgetId, periodStart, level, at, at],
           );
+          if (res.changes > 0) inserted.push(level);
         }
       });
+      return inserted;
     },
 
     async clearAlerts(budgetId, periodStart) {

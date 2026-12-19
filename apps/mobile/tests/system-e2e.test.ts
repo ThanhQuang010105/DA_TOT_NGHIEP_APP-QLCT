@@ -528,7 +528,7 @@ test('E2E-04: Offline-First Cloud Sync F01–F07 từ Thiết bị A sang Thiế
       id: 'g_phone',
       name: 'Đổi điện thoại',
       targetAmount: 12_000_000,
-      startOn: '2026-10-01',
+      startOn: '2026-11-26',
       deadlineOn: '2027-04-01',
       period: 'month',
     }),

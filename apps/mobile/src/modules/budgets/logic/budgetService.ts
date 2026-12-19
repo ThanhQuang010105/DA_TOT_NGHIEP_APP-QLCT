@@ -72,7 +72,14 @@ export function createBudgetService(deps: BudgetServiceDeps): BudgetService {
     if (level === null) return;
     if ((await repo.getAlertLevels(b.id, range.from)).includes(level)) return;
 
-    await repo.addAlertLevels(b.id, range.from, level === 'over' ? ['warn', 'over'] : ['warn'], clock.now());
+    const inserted = await repo.addAlertLevels(
+      b.id,
+      range.from,
+      level === 'over' ? ['warn', 'over'] : ['warn'],
+      clock.now(),
+    );
+    // Chống race condition (REQ-F04-NFR-03): chỉ gửi khi chính lượt này vừa ghi mới mức cảnh báo.
+    if (!inserted.includes(level)) return;
     const c = await transactions.getCategory(b.categoryId);
     try {
       await notifier.notifyBudget({
@@ -182,9 +189,10 @@ export function createBudgetService(deps: BudgetServiceDeps): BudgetService {
       if (limitErr) return validationFailed({ limitAmount: limitErr });
 
       const limit = vnd(input.limitAmount!);
-      if (!(await repo.updateLimit(id, limit, clock.now()))) return fail('BUDGET_NOT_FOUND');
+      const now = clock.now();
+      if (!(await repo.updateLimit(id, limit, now))) return fail('BUDGET_NOT_FOUND');
       // BR-F04-08 (DEC-49): xóa cảnh báo của kỳ hiện tại rồi đánh giá lại.
-      const updated: Budget = { ...b, limitAmount: limit };
+      const updated: Budget = { ...b, limitAmount: limit, updatedAt: now };
       await repo.clearAlerts(id, periodRange(b.period, clock.today()).from);
       await evaluateBudget(updated); // BR-F04-11(c)
       return ok(await statusOf(updated));

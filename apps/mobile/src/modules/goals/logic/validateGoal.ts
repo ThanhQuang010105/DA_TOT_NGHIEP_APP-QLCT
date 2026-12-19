@@ -17,7 +17,7 @@ const fe = (code: string): FieldError => ({ code, message: t(`error.${code}` as 
 
 export function validateGoalDraft(
   d: Omit<CreateGoalInput, 'id'>,
-  ctx: { today: IsoDate; existing?: { deadlineOn: IsoDate } },
+  ctx: { today: IsoDate; existing?: { deadlineOn: IsoDate; startOn?: IsoDate } },
 ): GoalFieldErrors {
   const errors: GoalFieldErrors = {};
 
@@ -29,10 +29,13 @@ export function validateGoalDraft(
   else if (!Number.isInteger(d.targetAmount) || d.targetAmount <= 0) errors.targetAmount = fe('GOAL_TARGET_NOT_POSITIVE');
   else if (d.targetAmount > MAX_AMOUNT) errors.targetAmount = fe('GOAL_TARGET_TOO_LARGE');
 
-  // Ngày bắt đầu: ngày thật, từ 2000-01-01 (không giới hạn trên ở đây; so với thời hạn bên dưới)
+  // Ngày bắt đầu: ngày thật, từ 2000-01-01, không được trước hôm nay khi tạo mới hoặc khi ĐỔI ngày bắt đầu
   const startValid = isIsoDate(d.startOn);
+  const startUnchanged =
+    ctx.existing !== undefined && (ctx.existing.startOn === undefined || ctx.existing.startOn === d.startOn);
   if (!startValid) errors.startOn = fe('DATE_INVALID');
   else if (d.startOn < MIN_ENTRY_DATE) errors.startOn = fe('DATE_TOO_OLD');
+  else if (!startUnchanged && d.startOn < ctx.today) errors.startOn = fe('GOAL_START_IN_PAST');
 
   // Thời hạn: chỉ phải "sau hôm nay" khi tạo hoặc khi ĐỔI (BR-F07-02)
   const deadlineValid = isIsoDate(d.deadlineOn);
