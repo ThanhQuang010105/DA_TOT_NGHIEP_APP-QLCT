@@ -50,7 +50,12 @@ export function BudgetFormScreen(props: { ui: BudgetUi; id?: string }) {
     <Async state={state} onRetry={reload} errorMessage={t('common.loadError')}>
       {(d) =>
         d.missing ? (
-          <EmptyState message={t('budget.form.notFound')} actionLabel={t('common.close')} onAction={() => router.back()} />
+          <EmptyState
+            testID="budget-not-found"
+            message={t('budget.form.notFound')}
+            actionLabel={t('common.close')}
+            onAction={() => router.back()}
+          />
         ) : (
           <BudgetForm ui={ui} cats={d.cats} status={d.status} hasAny={d.hasAny} existingBudgets={d.existingBudgets} />
         )
@@ -112,15 +117,32 @@ function BudgetForm(props: {
     }
   };
 
+  const clearFieldError = (field: string) => {
+    setError((prev) => {
+      if (!prev?.fields || !(field in prev.fields)) return prev;
+      const nextFields = { ...prev.fields };
+      delete nextFields[field];
+      return Object.keys(nextFields).length > 0 ? { ...prev, fields: nextFields } : null;
+    });
+  };
+
   const remove = async () => {
     setConfirm(false);
-    if (!status) return;
-    const r = await ui.budgets.remove(status.budget.id);
-    if (!r.ok) return void setError(r.error);
-    setDirty(false);
-    notifyDataChanged();
-    snackbar.show({ message: t('budget.form.deleteSuccess') });
-    router.back();
+    if (busy || !status) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await ui.budgets.remove(status.budget.id);
+      if (!r.ok) return void setError(r.error);
+      setDirty(false);
+      notifyDataChanged();
+      snackbar.show({ message: t('budget.form.deleteSuccess') });
+      router.back();
+    } catch {
+      setError({ code: 'DELETE_ERROR', message: t('budget.form.deleteError') });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const viewTx = () => {
@@ -142,7 +164,9 @@ function BudgetForm(props: {
         {status ? (
           <View style={styles.lockedCat}>
             <IconBadge icon={categoryIcon(status.category.icon)} color={status.category.color} size={38} />
-            <Text style={styles.readOnly}>{status.category.name}</Text>
+            <Text style={styles.readOnly} numberOfLines={2}>
+              {status.category.name + (status.category.archived ? t('budget.list.archivedSuffix') : '')}
+            </Text>
           </View>
         ) : (
           <CategoryPicker
@@ -151,6 +175,7 @@ function BudgetForm(props: {
             disabledIds={disabledCategoryIds}
             onChange={(c) => {
               setDirty(true);
+              clearFieldError('categoryId');
               setCategoryId(c);
             }}
           />
@@ -167,6 +192,8 @@ function BudgetForm(props: {
           value={period}
           onChange={(p) => {
             setDirty(true);
+            clearFieldError('period');
+            clearFieldError('categoryId');
             setPeriod(p);
             if (categoryId && props.existingBudgets.some((b) => b.period === p && b.categoryId === categoryId)) {
               setCategoryId(null);
@@ -183,6 +210,7 @@ function BudgetForm(props: {
           value={limit}
           onChange={(v) => {
             setDirty(true);
+            clearFieldError('limitAmount');
             setLimit(v);
           }}
           error={fieldMsg(error, 'limitAmount')}
@@ -201,8 +229,8 @@ function BudgetForm(props: {
 
       {status ? (
         <View style={styles.actions}>
-          <Button testID="budget-view-tx" variant="secondary" label={t('budget.form.viewTransactions')} onPress={viewTx} />
-          <Button testID="budget-delete" variant="danger" label={t('budget.form.deleteAction')} onPress={() => setConfirm(true)} />
+          <Button testID="budget-view-tx" variant="secondary" label={t('budget.form.viewTransactions')} onPress={viewTx} disabled={busy} />
+          <Button testID="budget-delete" variant="danger" label={t('budget.form.deleteAction')} onPress={() => setConfirm(true)} disabled={busy} />
         </View>
       ) : null}
       <ConfirmDialog
@@ -233,7 +261,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: colors.surfaceContainerLow,
   },
-  readOnly: { fontSize: 16, fontWeight: '600', color: colors.onSurface },
+  readOnly: { flex: 1, fontSize: 16, fontWeight: '600', color: colors.onSurface },
   err: { color: colors.danger, fontSize: 12, fontWeight: '500', marginTop: 4 },
   actions: { gap: 10, marginTop: 4 },
 });

@@ -809,6 +809,12 @@ export function createSyncService(deps: SyncServiceDeps): SyncService {
     const action = await resolvePullUniqueConflicts(spec.name, remote, userId, syncedAt);
     if (action === 'skip') return false;
 
+    // Bỏ qua dòng budget_alerts mồ côi nếu ngân sách cha không tồn tại cục bộ (ví dụ vừa bị bỏ qua do xung đột UNIQUE hoặc tombstone).
+    if (spec.name === 'budget_alerts') {
+      const parent = await db.getFirstAsync<{ id: string }>('SELECT id FROM budgets WHERE id = ?', [remote.budget_id]);
+      if (!parent) return false;
+    }
+
     // Tránh kích hoạt trigger trg_*_dirty_upd khi syncedAt trùng khớp OLD.synced_at (ví dụ cùng ms / đồng hồ giả).
     if (existing && existing.dirty === 0 && existing.synced_at === syncedAt) {
       await db.runAsync(`UPDATE ${spec.name} SET dirty = 1 WHERE ${wherePk}`, pkVals);

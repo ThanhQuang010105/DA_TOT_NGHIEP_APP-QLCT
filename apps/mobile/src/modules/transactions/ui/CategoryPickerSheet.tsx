@@ -112,7 +112,7 @@ const styles = StyleSheet.create({
   scroll: { maxHeight: 380 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   cell: {
-    width: '23.5%',
+    width: '23%',
     minHeight: 88,
     alignItems: 'center',
     justifyContent: 'center',

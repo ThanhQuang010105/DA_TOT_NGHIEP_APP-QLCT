@@ -117,8 +117,8 @@ export function createGoalRepo(db: SqlDb): GoalRepo {
     async insertContribution(row) {
       try {
         await db.runAsync(
-          'INSERT INTO goal_contributions (id, goal_id, kind, amount, contributed_on, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-          [row.id, row.goalId, row.kind, row.amount, row.contributedOn, row.note, row.createdAt],
+          'INSERT INTO goal_contributions (id, goal_id, kind, amount, contributed_on, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          [row.id, row.goalId, row.kind, row.amount, row.contributedOn, row.note, row.createdAt, row.createdAt],
         );
         return 'created';
       } catch (e) {

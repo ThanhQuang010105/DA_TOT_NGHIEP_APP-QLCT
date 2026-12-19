@@ -5,6 +5,12 @@ import { BudgetListScreen } from '@/modules/budgets/ui';
 
 /** SCR-40. */
 export default function BudgetsTab() {
-  const { budgetId } = useLocalSearchParams<{ budgetId?: string }>();
-  return <BudgetListScreen ui={useBudgetUi()} highlightBudgetId={budgetId ? String(budgetId) : undefined} />;
+  const { budgetId, highlightKey } = useLocalSearchParams<{ budgetId?: string; highlightKey?: string }>();
+  return (
+    <BudgetListScreen
+      ui={useBudgetUi()}
+      highlightBudgetId={budgetId ? String(budgetId) : undefined}
+      highlightKey={highlightKey ? String(highlightKey) : undefined}
+    />
+  );
 }

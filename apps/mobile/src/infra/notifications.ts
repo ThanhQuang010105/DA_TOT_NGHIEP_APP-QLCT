@@ -42,6 +42,25 @@ const VN_OFFSET_HOURS = 7; // UTC+7 cố định (DEC-05)
 /** Thông tin deep link kèm thông báo (10 §4). */
 export type NotificationTarget = { type: 'budget'; budgetId: string } | { type: 'bill'; ruleId: string; dueOn: string };
 
+/** Thông báo cảnh báo ngân sách hiển thị dạng modal trong app khi ở foreground (REQ-NTF-11). */
+export interface ForegroundBudgetNotice {
+  budgetId: string;
+  level: 'warn' | 'over';
+  title: string;
+  body: string;
+  percent: number;
+}
+
+const foregroundBudgetListeners = new Set<(n: ForegroundBudgetNotice) => void>();
+
+/** Đăng ký nhận cảnh báo ngân sách khi app đang mở ở foreground. Trả về hàm hủy đăng ký. */
+export function listenForForegroundBudgetAlerts(onNotice: (n: ForegroundBudgetNotice) => void): () => void {
+  foregroundBudgetListeners.add(onNotice);
+  return () => {
+    foregroundBudgetListeners.delete(onNotice);
+  };
+}
+
 /** Tạo kênh Android khi khởi động (tạo lại nhiều lần không sao, REQ-NTF-35). */
 export async function setupNotifications(): Promise<void> {
   try {
@@ -97,9 +116,26 @@ export function createBudgetNotifier(settings: SettingsStore): BudgetNotifier {
     async notifyBudget(n: BudgetNotice) {
       try {
         if ((await settings.get('budget_alerts_enabled')) === '0') return;
-        if (AppState.currentState === 'active') return; // foreground: người dùng đã thấy cảnh báo trên màn hình
-        if ((await getPermission()) !== 'granted') return;
         const { title, body } = formatBudgetNotice(n);
+        if (AppState.currentState === 'active') {
+          // Foreground (REQ-NTF-11): không bắn thông báo hệ thống, phát sự kiện mở modal trong app.
+          const payload: ForegroundBudgetNotice = {
+            budgetId: n.budgetId,
+            level: n.level,
+            title,
+            body,
+            percent: n.percent,
+          };
+          for (const listener of foregroundBudgetListeners) {
+            try {
+              listener(payload);
+            } catch (err) {
+              console.warn('Listener cảnh báo ngân sách foreground lỗi:', err);
+            }
+          }
+          return;
+        }
+        if ((await getPermission()) !== 'granted') return;
         await Notifications.scheduleNotificationAsync({
           identifier: `budget:${n.budgetId}:${n.periodStart}:${n.level}`,
           content: {

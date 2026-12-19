@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import React, { useRef, useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
-import { isIsoDate } from '@/core/date';
+import { addDays, isIsoDate } from '@/core/date';
 import { t, tf } from '@/core/i18n/vi';
 import { formatVnd } from '@/core/money';
 import type { AppError, BudgetPeriod, IsoDate } from '@/core/types';
@@ -55,6 +55,7 @@ function GoalForm(props: { ui: GoalUi; progress: GoalProgress | null }) {
   const router = useRouter();
   const snackbar = useSnackbar();
   const g = progress?.goal;
+  const archived = Boolean(g?.archivedAt);
   const id = useRef(g?.id ?? ui.newId()).current;
   const [name, setName] = useState(g?.name ?? '');
   const [target, setTarget] = useState<number | null>(g ? g.targetAmount : null);
@@ -80,11 +81,17 @@ function GoalForm(props: { ui: GoalUi; progress: GoalProgress | null }) {
       period,
       saved: progress?.saved ?? 0,
     });
-    preview = tf('goal.form.preview', {
-      amount: formatVnd(p.requiredPerPeriod),
-      period: goalPeriodWord(period),
-      periods: p.periodsLeft,
-    });
+    if (p.requiredPerPeriod === 0) {
+      preview = t('goal.required.achieved');
+    } else if (p.periodsLeft === 0) {
+      preview = tf('goal.required.now', { amount: formatVnd(p.requiredPerPeriod) });
+    } else {
+      preview = tf('goal.form.preview', {
+        amount: formatVnd(p.requiredPerPeriod),
+        period: goalPeriodWord(period),
+        periods: p.periodsLeft,
+      });
+    }
   }
 
   const done = (msg: string) => {
@@ -112,15 +119,24 @@ function GoalForm(props: { ui: GoalUi; progress: GoalProgress | null }) {
 
   const archive = async () => {
     setConfirm(false);
-    if (!g) return;
-    const r = await ui.goals.archive(g.id);
-    if (!r.ok) return void setError(r.error);
-    done(t('goal.form.archiveSuccess'));
+    if (busy || !g) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await ui.goals.archive(g.id);
+      if (!r.ok) return void setError(r.error);
+      done(t('goal.form.archiveSuccess'));
+    } catch {
+      setError({ code: 'SAVE_ERROR', message: t('goal.form.saveError') });
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
-    <Screen footer={<Button testID="goal-save" label={t('common.save')} onPress={save} disabled={busy} />}>
+    <Screen footer={<Button testID="goal-save" label={t('common.save')} onPress={save} disabled={busy || archived} />}>
       {guard}
+      {archived ? <Banner tone="warning" text={t('goal.form.archivedBanner')} /> : null}
       {topMsg(error) ? <Banner tone="danger" text={topMsg(error)!} /> : null}
 
       <Card>
@@ -130,6 +146,7 @@ function GoalForm(props: { ui: GoalUi; progress: GoalProgress | null }) {
           placeholder={t('goal.form.namePlaceholder')}
           value={name}
           onChangeText={touch(setName)}
+          editable={!archived}
           maxLength={40}
           counterFrom={25}
           error={fieldMsg(error, 'name')}
@@ -138,7 +155,8 @@ function GoalForm(props: { ui: GoalUi; progress: GoalProgress | null }) {
           testID="goal-target"
           label={t('goal.form.targetLabel')}
           value={target}
-          onChange={touch(setTarget)}
+          editable={!archived}
+          onChange={archived ? () => {} : touch(setTarget)}
           error={fieldMsg(error, 'targetAmount')}
         />
         <DateField
@@ -146,8 +164,10 @@ function GoalForm(props: { ui: GoalUi; progress: GoalProgress | null }) {
           label={t('goal.form.startLabel')}
           value={startOn}
           today={ui.today()}
-          onChange={touch(setStartOn)}
-          quick={['today']}
+          minDate={ui.today()}
+          editable={!archived}
+          onChange={archived ? () => {} : touch(setStartOn)}
+          quick={archived ? [] : ['today']}
           error={fieldMsg(error, 'startOn')}
         />
         <DateField
@@ -155,7 +175,9 @@ function GoalForm(props: { ui: GoalUi; progress: GoalProgress | null }) {
           label={t('goal.form.deadlineLabel')}
           value={deadlineOn}
           today={ui.today()}
-          onChange={touch(setDeadlineOn)}
+          minDate={addDays(ui.today(), 1)}
+          editable={!archived}
+          onChange={archived ? () => {} : touch(setDeadlineOn)}
           quick={[]}
           error={fieldMsg(error, 'deadlineOn')}
         />
@@ -167,6 +189,7 @@ function GoalForm(props: { ui: GoalUi; progress: GoalProgress | null }) {
           ]}
           value={period}
           onChange={touch(setPeriod)}
+          disabled={archived}
           testID="goal-period"
         />
         {fieldMsg(error, 'period') ? <Text style={styles.err}>{fieldMsg(error, 'period')}</Text> : null}
@@ -174,7 +197,7 @@ function GoalForm(props: { ui: GoalUi; progress: GoalProgress | null }) {
       </Card>
 
       {g && !g.archivedAt ? (
-        <Button testID="goal-archive" variant="danger" label={t('goal.form.archiveAction')} onPress={() => setConfirm(true)} />
+        <Button testID="goal-archive" variant="danger" label={t('goal.form.archiveAction')} onPress={() => setConfirm(true)} disabled={busy} />
       ) : null}
       <ConfirmDialog
         visible={confirm}

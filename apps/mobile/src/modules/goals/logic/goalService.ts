@@ -75,7 +75,9 @@ export function createGoalService({ repo, clock }: GoalServiceDeps): GoalService
 
   return {
     async list() {
-      const rows = await Promise.all((await repo.listWithSaved()).map(reconcile));
+      const rawRows = await repo.listWithSaved();
+      const rows: GoalRow[] = [];
+      for (const r of rawRows) rows.push(await reconcile(r));
       const all = rows.map(progressOf);
       const byDeadline = (a: GoalProgress, b: GoalProgress) =>
         a.goal.deadlineOn < b.goal.deadlineOn ? -1 : a.goal.deadlineOn > b.goal.deadlineOn ? 1 : compareNamesVi(a.goal.name, b.goal.name);
@@ -85,7 +87,11 @@ export function createGoalService({ repo, clock }: GoalServiceDeps): GoalService
         ...saving.filter((p) => p.status === 'active').sort(byDeadline),
         ...all
           .filter((p) => p.status === 'achieved')
-          .sort((a, b) => (a.goal.achievedAt! < b.goal.achievedAt! ? 1 : a.goal.achievedAt! > b.goal.achievedAt! ? -1 : 0)),
+          .sort(
+            (a, b) =>
+              (a.goal.achievedAt! < b.goal.achievedAt! ? 1 : a.goal.achievedAt! > b.goal.achievedAt! ? -1 : 0) ||
+              compareNamesVi(a.goal.name, b.goal.name),
+          ),
         ...all.filter((p) => p.status === 'archived').sort(byDeadline),
       ];
     },
@@ -128,7 +134,10 @@ export function createGoalService({ repo, clock }: GoalServiceDeps): GoalService
       if (!row) return fail('GOAL_NOT_FOUND');
       if (row.goal.archivedAt) return fail('GOAL_ARCHIVED_READONLY');
 
-      const errors = validateGoalDraft(input, { today: clock.today(), existing: { deadlineOn: row.goal.deadlineOn } });
+      const errors = validateGoalDraft(input, {
+        today: clock.today(),
+        existing: { startOn: row.goal.startOn, deadlineOn: row.goal.deadlineOn },
+      });
       if (Object.keys(errors).length > 0) return validationFailed({ ...errors });
 
       const done = await repo.update(
@@ -195,6 +204,7 @@ export function createGoalService({ repo, clock }: GoalServiceDeps): GoalService
     async removeContribution(goalId, contributionId) {
       const row = await load(goalId);
       if (!row) return fail('GOAL_NOT_FOUND');
+      if (row.goal.archivedAt) return fail('GOAL_ARCHIVED_READONLY');
       const c = await repo.findContribution(contributionId);
       if (!c || c.goalId !== goalId) return fail('CONTRIBUTION_NOT_FOUND');
 

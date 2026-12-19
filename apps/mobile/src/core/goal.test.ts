@@ -48,3 +48,7 @@ test('TC-F07-32: có achievedAt, quá hạn → achieved', () => assert.equal(st
 test('TC-F07-33: quá hạn, chưa đạt → overdue', () => assert.equal(st(null, null, '2027-05-27'), 'overdue'));
 test('TC-F07-34: đúng ngày hạn → active', () => assert.equal(st(null, null, '2027-05-26'), 'active'));
 test('TC-F07-35: còn xa hạn → active', () => assert.equal(st(null, null, '2026-11-26'), 'active'));
+test('TC-F07-36: goalPercent kẹp cận dưới 0 khi saved âm hoặc target <= 0', () => {
+  assert.equal(goalPercent(-500_000, 1_000_000), 0);
+  assert.equal(goalPercent(500_000, 0), 0);
+});

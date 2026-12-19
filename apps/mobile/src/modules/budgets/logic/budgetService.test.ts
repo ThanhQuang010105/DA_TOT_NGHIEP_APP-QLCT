@@ -46,8 +46,15 @@ class FakeBudgetRepo implements BudgetRepo {
   async addAlertLevels(b: Id, s: IsoDate, levels: AlertLevel[]) {
     this.addCalls.push({ budgetId: b, periodStart: s, levels });
     const set = this.alerts.get(this.key(b, s)) ?? new Set();
-    levels.forEach((l) => set.add(l));
+    const inserted: AlertLevel[] = [];
+    for (const l of levels) {
+      if (!set.has(l)) {
+        set.add(l);
+        inserted.push(l);
+      }
+    }
     this.alerts.set(this.key(b, s), set);
+    return inserted;
   }
   async clearAlerts(b: Id, s: IsoDate) {
     this.clearCalls.push({ budgetId: b, periodStart: s });
@@ -426,4 +433,21 @@ test('TC-F04-62: list dùng truy vấn gom (khử N+1) khi transactions hỗ tr�
       { id: 'b3', pct: 50, archived: false },
     ],
   );
+});
+
+test('TC-F04-63: hai lần onTransactionChanged đồng thời chỉ gửi đúng 1 thông báo (REQ-F04-NFR-03)', async () => {
+  const { svc, repo, notices } = setup({ spent: { cat_food: 2_550_000 } });
+  repo.rows = [budget('b1', 'cat_food', 'month', 3_000_000)];
+  const ev = created(snap('cat_food', '2026-11-26', 100_000));
+  await Promise.all([svc.onTransactionChanged(ev), svc.onTransactionChanged(ev)]);
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].level, 'warn');
+});
+
+test('TC-F04-64: updateLimit cập nhật updatedAt trên kết quả trả về', async () => {
+  const clock = clockAt('2026-11-27T05:00:00.000Z');
+  const { svc, repo } = setup({ clock });
+  repo.rows = [budget('b1', 'cat_food', 'month', 3_000_000)];
+  const res = valOf(await svc.updateLimit('b1', { limitAmount: 4_000_000 }));
+  assert.equal(res.budget.updatedAt, '2026-11-27T05:00:00.000Z');
 });

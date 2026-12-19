@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
-import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useServices } from '@/config/ServicesContext';
 import { formatDate, formatDayMonth, monthLabel } from '@/core/date';
 import { formatVnd } from '@/core/money';
@@ -23,14 +23,26 @@ export default function HomeScreen() {
         title="Tổng quan"
         subtitle="Tài chính cá nhân thông minh"
         right={
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Tài khoản và đồng bộ"
-            onPress={() => router.push('/settings/account')}
-            style={styles.headerAction}
-          >
-            <Icon name="cloud-done" size={20} color={colors.primaryStrong} />
-          </Pressable>
+          <View style={styles.headerActions}>
+            <Pressable
+              testID="home-account"
+              accessibilityRole="button"
+              accessibilityLabel="Tài khoản và đồng bộ"
+              onPress={() => router.push('/settings/account')}
+              style={({ pressed }) => [styles.headerAction, pressed && styles.pressed]}
+            >
+              <Icon name="cloud-done" size={20} color={colors.primaryStrong} />
+            </Pressable>
+            <Pressable
+              testID="home-settings"
+              accessibilityRole="button"
+              accessibilityLabel="Cài đặt"
+              onPress={() => router.push('/settings')}
+              style={({ pressed }) => [styles.headerAction, pressed && styles.pressed]}
+            >
+              <Icon name="settings" size={20} color={colors.primaryStrong} />
+            </Pressable>
+          </View>
         }
       />
       <ScrollView contentContainerStyle={{ paddingHorizontal: space.md, paddingTop: 4, paddingBottom: 104, gap: 20 }}>
@@ -128,10 +140,38 @@ function Pill(props: { icon: IconName; text: string; bg: string; fg: string }) {
 function BalanceBlock() {
   const s = useServices();
   const router = useRouter();
+  const pulse = useRef(new Animated.Value(0)).current;
   const { state, reload } = useLoad(async () => {
     const [b, wallets] = await Promise.all([s.balances.getWalletBalances(), s.wallets.listActiveWallets()]);
     return { b, walletMap: new Map(wallets.map((w) => [w.id, w])) };
   });
+
+  useEffect(() => {
+    const anim = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 1800,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulse, {
+          toValue: 0,
+          duration: 1800,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    anim.start();
+    return () => anim.stop();
+  }, [pulse]);
+
+  const decorStyle = {
+    opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1] }),
+    transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1.12] }) }],
+  };
+
   return (
     <Async state={state} onRetry={reload} errorMessage="Không tải được tổng số dư." skeletonLines={3}>
       {({ b, walletMap }) => (
@@ -141,7 +181,7 @@ function BalanceBlock() {
           onPress={() => router.push('/wallets')}
           style={({ pressed }) => [styles.heroCard, pressed && styles.pressed]}
         >
-          <View style={styles.heroDecorCircle} pointerEvents="none" />
+          <Animated.View style={[styles.heroDecorCircle, decorStyle]} pointerEvents="none" />
           <View style={styles.rowBetween}>
             <Text style={styles.heroLabel}>TỔNG TÀI SẢN HIỆN CÓ</Text>
             <Pill icon="account-balance-wallet" text={`${b.items.length} ví`} bg={colors.onPrimaryGlass} fg={colors.onPrimary} />
@@ -421,6 +461,7 @@ function RecentBlock() {
 }
 
 const styles = StyleSheet.create({
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   headerAction: {
     width: 40,
     height: 40,

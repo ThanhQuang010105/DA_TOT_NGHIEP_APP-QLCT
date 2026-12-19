@@ -7,7 +7,7 @@ import type { IsoDate } from '@/core/types';
 const today = '2026-11-26' as IsoDate;
 type G = Omit<CreateGoalInput, 'id'>;
 const base = (): G => ({ name: 'Mua laptop', targetAmount: 30_000_000, startOn: '2026-11-26', deadlineOn: '2027-05-26', period: 'month' });
-const codes = (d: Partial<G>, existing?: { deadlineOn: IsoDate }) =>
+const codes = (d: Partial<G>, existing?: { deadlineOn: IsoDate; startOn?: IsoDate }) =>
   Object.fromEntries(Object.entries(validateGoalDraft({ ...base(), ...d }, { today, existing })).map(([k, v]) => [k, v.code]));
 
 test('TC-F07-36: hợp lệ → {}', () => assert.deepEqual(codes({}), {}));
@@ -55,3 +55,15 @@ test('TC-F07-56: rút vượt số đã tích → thông báo có số đã tíc
 test('TC-F07-57: ngày tương lai', () => assert.deepEqual(ccodes({ contributedOn: '2026-11-27' }), { contributedOn: 'DATE_IN_FUTURE' }));
 test('TC-F07-58: ghi chú 201 ký tự', () => assert.deepEqual(ccodes({ note: 'a'.repeat(201) }), { note: 'NOTE_TOO_LONG' }));
 test('F07-EXTRA-01: nạp không bị giới hạn bởi số đã tích', () => assert.deepEqual(ccodes({ amount: 99_999_999_999 }, 0), {}));
+test('F07-EXTRA-02: tạo mới với startOn trước hôm nay → GOAL_START_IN_PAST', () =>
+  assert.deepEqual(codes({ startOn: '2026-11-25' }), { startOn: 'GOAL_START_IN_PAST' }));
+test('F07-EXTRA-03: sửa, giữ nguyên startOn quá khứ → hợp lệ; đổi sang ngày quá khứ khác → GOAL_START_IN_PAST', () => {
+  assert.deepEqual(
+    codes({ startOn: '2026-10-06' }, { startOn: '2026-10-06' as IsoDate, deadlineOn: '2027-05-26' as IsoDate }),
+    {},
+  );
+  assert.deepEqual(
+    codes({ startOn: '2026-11-20' }, { startOn: '2026-10-06' as IsoDate, deadlineOn: '2027-05-26' as IsoDate }),
+    { startOn: 'GOAL_START_IN_PAST' },
+  );
+});

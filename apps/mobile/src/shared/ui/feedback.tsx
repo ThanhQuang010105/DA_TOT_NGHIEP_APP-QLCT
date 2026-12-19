@@ -1,6 +1,7 @@
 // Phản hồi và trạng thái chung: EmptyState, ErrorState, Skeleton, Snackbar, ConfirmDialog, BottomSheet (10 §5.3, §5.4, §8).
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { t } from '@/core/i18n/vi';
 import { Icon, type IconName } from '../Icon';
 import { colors, shadow, sizes } from '../theme';
@@ -174,17 +175,28 @@ export function ConfirmDialog(props: {
 
 /** Bảng trượt từ dưới. Back (Android) hoặc chạm nền để đóng; không đóng khi `locked` (đang gửi). */
 export function BottomSheet(props: { visible: boolean; onClose: () => void; locked?: boolean; children: React.ReactNode }) {
+  const insets = useSafeAreaInsets();
   const close = () => {
     if (!props.locked) props.onClose();
   };
   return (
     <Modal transparent visible={props.visible} animationType="slide" onRequestClose={close}>
-      <Pressable style={styles.backdrop} onPress={close} testID="bottom-sheet-backdrop">
-        <Pressable style={styles.sheet} onPress={() => {}} testID="bottom-sheet-root">
+      <KeyboardAvoidingView
+        style={styles.backdrop}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+        <Pressable style={styles.backdropDismiss} onPress={close} testID="bottom-sheet-backdrop" />
+        <View style={[styles.sheet, { paddingBottom: Math.max(24, insets.bottom + 14) }]} testID="bottom-sheet-root">
           <View style={styles.handle} />
-          {props.children}
-        </Pressable>
-      </Pressable>
+          <ScrollView
+            bounces={false}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {props.children}
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -214,6 +226,7 @@ const styles = StyleSheet.create({
   snackbarAction: { minHeight: sizes.minTouch, paddingHorizontal: 16, justifyContent: 'center' },
   snackbarActionText: { color: colors.onPrimaryContainer, fontWeight: '700', fontSize: 14 },
   backdrop: { flex: 1, backgroundColor: colors.overlay, justifyContent: 'flex-end' },
+  backdropDismiss: { flex: 1 },
   dialog: {
     padding: 24,
     borderRadius: 22,
@@ -244,6 +257,7 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 28,
     minHeight: 120,
+    maxHeight: '85%',
   },
   handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.border, marginBottom: 14 },
 });

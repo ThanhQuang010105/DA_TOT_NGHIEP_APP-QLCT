@@ -15,8 +15,14 @@ export function GoalListScreen(props: { ui: GoalUi }) {
   const [showArchived, setShowArchived] = useState(false);
   const { state, reload } = useLoad(() => props.ui.goals.list());
 
+  const isEmpty = state.status === 'ready' && state.data.length === 0;
+
   return (
-    <Screen footer={<Button testID="goal-add" label={t('goal.list.add')} onPress={() => router.push('/goals/edit')} />}>
+    <Screen
+      footer={
+        !isEmpty ? <Button testID="goal-add" label={t('goal.list.add')} onPress={() => router.push('/goals/edit')} /> : undefined
+      }
+    >
       <Async state={state} onRetry={reload} errorMessage={t('goal.list.loadError')} skeletonLines={4}>
         {(list) => {
           if (list.length === 0) {
@@ -56,7 +62,9 @@ export function GoalListScreen(props: { ui: GoalUi }) {
               </View>
               <ProgressBar percent={p.percent} tone={goalTone(p)} />
               <View style={styles.metaBottom}>
-                <Text style={styles.sub}>{`${formatVnd(p.saved)} / ${formatVnd(p.goal.targetAmount)}`}</Text>
+                <Text style={styles.sub} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
+                  {`${formatVnd(p.saved)} / ${formatVnd(p.goal.targetAmount)}${p.status === 'overdue' ? ` · ${p.percent}%` : ''}`}
+                </Text>
                 {p.status !== 'achieved' ? <Text style={styles.sub}>{goalDaysText(p)}</Text> : null}
               </View>
             </Card>
@@ -100,15 +108,15 @@ export function GoalListScreen(props: { ui: GoalUi }) {
 
 const styles = StyleSheet.create({
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
-  rowText: { flex: 1 },
+  rowText: { flex: 1, minWidth: 0 },
   name: { fontSize: 16, fontWeight: '700', color: colors.onSurface },
   sub: { fontSize: 12, color: colors.muted, marginTop: 2, ...tabular },
-  pill: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999 },
+  pill: { flexShrink: 0, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999 },
   pillText: { fontSize: 11, fontWeight: '700' },
   pillOverdue: { backgroundColor: colors.errorContainer },
   pillOverdueText: { color: colors.onErrorContainer },
   pillAchieved: { backgroundColor: colors.secondaryContainer },
   pillAchievedText: { color: colors.primaryStrong },
-  pctBadge: { fontSize: 14, fontWeight: '800', color: colors.primaryStrong, ...tabular },
-  metaBottom: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 },
+  pctBadge: { flexShrink: 0, fontSize: 14, fontWeight: '800', color: colors.primaryStrong, ...tabular },
+  metaBottom: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginTop: 6 },
 });
