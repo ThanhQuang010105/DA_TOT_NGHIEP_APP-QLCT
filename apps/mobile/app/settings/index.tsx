@@ -128,7 +128,7 @@ export default function SettingsRoute() {
                   testID="setting-categories"
                 />
                 <ListRow
-                  title="Thẻ"
+                  title="Nhãn"
                   subtitle="Quản lý nhãn gắn kèm giao dịch"
                   left={<IconBadge icon="sell" color={colors.warning} size={38} />}
                   chevron

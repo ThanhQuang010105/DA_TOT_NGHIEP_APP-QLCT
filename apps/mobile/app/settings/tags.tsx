@@ -8,7 +8,7 @@ export default function TagsRoute() {
   const ui = useTransactionUi();
   return (
     <>
-      <Stack.Screen options={{ headerShown: true, title: 'Thẻ' }} />
+      <Stack.Screen options={{ headerShown: true, title: 'Nhãn' }} />
       <TagManageScreen ui={ui} />
     </>
   );

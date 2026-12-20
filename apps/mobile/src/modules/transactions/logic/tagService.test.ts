@@ -51,7 +51,7 @@ test("TC-F02-46: rename 'đi làm' thành 'Đi Chơi' → TAG_NAME_TAKEN", async
   const { svc } = setup();
   const e = errOf(await svc.rename('g_lam', 'Đi Chơi'));
   assert.equal(e.code, 'TAG_NAME_TAKEN');
-  assert.equal(e.message, 'Thẻ này đã tồn tại.');
+  assert.equal(e.message, 'Nhãn này đã tồn tại.');
 });
 test("TC-F02-47: rename 'đi chơi' thành 'Đi chơi' → ok", async () => {
   const { svc, repo } = setup();
@@ -67,7 +67,7 @@ test('TC-F02-49: rename id không có → TAG_NOT_FOUND', async () => {
   const { svc } = setup();
   const e = errOf(await svc.rename('khong_co', 'x'));
   assert.equal(e.code, 'TAG_NOT_FOUND');
-  assert.equal(e.message, 'Thẻ không còn tồn tại.');
+  assert.equal(e.message, 'Nhãn không còn tồn tại.');
 });
 test("TC-F02-50: remove 'đi chơi' → detachedFrom = 3, repo.remove gọi 1 lần", async () => {
   const { svc, repo } = setup();

@@ -1,8 +1,8 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { addMonthsClamped, endOfMonth, formatDate, startOfMonth } from '@/core/date';
-import { t } from '@/core/i18n/vi';
+import { addMonthsClamped, endOfMonth, formatDate, isIsoDate, startOfMonth } from '@/core/date';
+import { t, tf } from '@/core/i18n/vi';
 import { formatVnd } from '@/core/money';
 import type { IsoDate } from '@/core/types';
 import { notifyDataChanged, subscribeDataChanged } from '@/shared/dataEvents';
@@ -330,6 +330,7 @@ function FilterSheet(props: { visible: boolean; onClose: () => void; ui: Transac
   const [f, setF] = useState<TransactionFilter>(props.value);
   const [tags, setTags] = useState<TagWithCount[]>([]);
   const [custom, setCustom] = useState(false);
+  const [tried, setTried] = useState(false);
   const [from, setFrom] = useState(String(props.value.from ?? ''));
   const [to, setTo] = useState(String(props.value.to ?? ''));
   const thisMonth = { from: startOfMonth(today), to: today };
@@ -343,6 +344,7 @@ function FilterSheet(props: { visible: boolean; onClose: () => void; ui: Transac
       const isPrevMonth = props.value.from === prevMonth.from && props.value.to === prevMonth.to;
       const hasRange = Boolean(props.value.from || props.value.to);
       setCustom(hasRange && !isThisMonth && !isPrevMonth);
+      setTried(false);
       setFrom(String(props.value.from ?? ''));
       setTo(String(props.value.to ?? ''));
       props.ui.tags.list().then(setTags).catch(() => setTags([]));
@@ -355,13 +357,25 @@ function FilterSheet(props: { visible: boolean; onClose: () => void; ui: Transac
     const next = cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k];
     setF({ ...f, kinds: next.length ? next : undefined, ...(next.includes('transfer') ? { categoryId: undefined, tagId: undefined } : {}) });
   };
-  const rangeErr = custom && from && to && /^\d{4}-/.test(from) && /^\d{4}-/.test(to) && to < from ? 'Ngày kết thúc phải sau ngày bắt đầu.' : undefined;
+  // Ngày gõ dở/sai không được bỏ qua âm thầm: báo lỗi khi đã gõ đủ 10 ký tự hoặc đã bấm Áp dụng.
+  const badDate = (v: string) => custom && v !== '' && !isIsoDate(v);
+  const dateErr = (v: string) => (badDate(v) && (tried || v.length >= 10) ? t('error.DATE_INVALID') : undefined);
+  const rangeErr = custom && isIsoDate(from) && isIsoDate(to) && to < from ? t('filter.time.rangeOrder') : undefined;
+  const shownFrom = custom ? from : String(f.from ?? '');
+  const shownTo = custom ? to : String(f.to ?? '');
+  const a = isIsoDate(shownFrom) ? formatDate(shownFrom) : null;
+  const b = isIsoDate(shownTo) ? formatDate(shownTo) : null;
+  const summary = a && b ? tf('filter.time.both', { from: a, to: b })
+    : a ? tf('filter.time.fromOnly', { from: a })
+    : b ? tf('filter.time.toOnly', { to: b })
+    : custom ? t('filter.time.pick') : null;
   const apply = () => {
-    if (rangeErr) return;
+    setTried(true);
+    if (rangeErr || badDate(from) || badDate(to)) return;
     const next = { ...f };
     if (custom) {
-      next.from = /^\d{4}-\d{2}-\d{2}$/.test(from) ? (from as IsoDate) : undefined;
-      next.to = /^\d{4}-\d{2}-\d{2}$/.test(to) ? (to as IsoDate) : undefined;
+      next.from = isIsoDate(from) ? from : undefined;
+      next.to = isIsoDate(to) ? to : undefined;
     }
     props.onApply(next);
   };
@@ -380,12 +394,13 @@ function FilterSheet(props: { visible: boolean; onClose: () => void; ui: Transac
         <Chip label="Tất cả" selected={!custom && !f.from && !f.to} onPress={() => { setCustom(false); setF({ ...f, from: undefined, to: undefined }); }} />
         <Chip label="Tháng này" selected={!custom && f.from === thisMonth.from} onPress={() => { setCustom(false); setF({ ...f, ...thisMonth }); }} />
         <Chip label="Tháng trước" selected={!custom && f.from === prevMonth.from} onPress={() => { setCustom(false); setF({ ...f, ...prevMonth }); }} />
-        <Chip label="Tùy chọn" selected={custom} onPress={() => setCustom(true)} />
+        <Chip label={t('filter.time.custom')} selected={custom} onPress={() => setCustom(true)} />
       </View>
+      {summary && !rangeErr ? <Text style={styles.rangeSummary} testID="filter-range-summary">{summary}</Text> : null}
       {custom ? (
         <View style={{ marginTop: 8 }}>
-          <DateField label="Từ ngày" value={from} today={today} onChange={setFrom} quick={[]} />
-          <DateField label="Đến ngày" value={to} today={today} onChange={setTo} quick={[]} error={rangeErr} />
+          <DateField label="Từ ngày" value={from} today={today} onChange={setFrom} quick={[]} error={dateErr(from)} />
+          <DateField label="Đến ngày" value={to} today={today} onChange={setTo} quick={[]} minDate={isIsoDate(from) ? from : undefined} error={dateErr(to) ?? rangeErr} />
         </View>
       ) : null}
       <Text style={styles.sheetLabel}>Ví</Text>
@@ -404,7 +419,7 @@ function FilterSheet(props: { visible: boolean; onClose: () => void; ui: Transac
           />
           {tags.length > 0 ? (
             <>
-              <Text style={styles.sheetLabel}>Thẻ</Text>
+              <Text style={styles.sheetLabel}>Nhãn</Text>
               <View style={styles.sheetChipRow}>
                 {tags.map((g) => (
                   <Chip key={g.id} label={`#${g.name}`} selected={f.tagId === g.id} onPress={() => setF({ ...f, tagId: f.tagId === g.id ? undefined : g.id })} />
@@ -427,6 +442,7 @@ function FilterSheet(props: { visible: boolean; onClose: () => void; ui: Transac
 }
 
 const styles = StyleSheet.create({
+  rangeSummary: { fontSize: 13, fontWeight: '600', color: colors.primaryStrong, marginTop: 8 },
   filterBtn: {
     minHeight: 40,
     paddingHorizontal: 12,

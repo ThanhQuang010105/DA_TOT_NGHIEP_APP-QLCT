@@ -1,7 +1,7 @@
 // Ô nhập và thành phần hiển thị định lượng: MoneyInput, DateField, Chip, ProgressBar, AmountText, SectionHeader (10 §8).
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { addDays, addMonthsClamped, endOfMonth, formatDate, isIsoDate, monthLabel, parseDisplayDate, startOfMonth, startOfWeek } from '@/core/date';
+import { addDays, addMonthsClamped, formatDate, isIsoDate, parseDisplayDate, startOfMonth, startOfWeek } from '@/core/date';
 import { t } from '@/core/i18n/vi';
 import { formatAmountDigits, formatSignedVnd, parseAmountText } from '@/core/money';
 import type { IsoDate, TransactionKind } from '@/core/types';
@@ -110,6 +110,7 @@ export function DateField(props: {
   const editable = props.editable ?? true;
   const [text, setText] = useState<string | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [mode, setMode] = useState<'day' | 'month' | 'year'>('day');
   const [viewMonth, setViewMonth] = useState<IsoDate>(() =>
     startOfMonth(isIsoDate(props.value) ? (props.value as IsoDate) : props.today),
   );
@@ -125,19 +126,38 @@ export function DateField(props: {
   const openCalendar = () => {
     if (!editable) return;
     setViewMonth(startOfMonth(isIsoDate(props.value) ? (props.value as IsoDate) : props.today));
+    setMode('day');
     setCalendarOpen(true);
   };
 
   const firstOfMonth = startOfMonth(viewMonth);
-  const lastOfMonth = endOfMonth(viewMonth);
   const gridStart = startOfWeek(firstOfMonth);
-  const cells: IsoDate[] = [];
-  for (let i = 0; i < 42; i++) {
-    const d = addDays(gridStart, i);
-    if (i >= 35 && d > lastOfMonth && i % 7 === 0) break;
-    cells.push(d);
-  }
+  // Luôn 6 tuần (42 ô) để khung lịch không đổi chiều cao khi chuyển tháng.
+  const cells: IsoDate[] = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i));
   const currentMonthPrefix = firstOfMonth.slice(0, 7);
+  const viewYear = Number(firstOfMonth.slice(0, 4));
+  const viewMonthNo = Number(firstOfMonth.slice(5, 7));
+  const yearPageStart = viewYear - (viewYear % 12);
+  // Mũi tên luôn nhảy 1 đơn vị: 1 tháng ở lịch ngày, 1 năm ở lưới tháng và lưới năm.
+  const step = (dir: 1 | -1) => setViewMonth(startOfMonth(addMonthsClamped(firstOfMonth, mode === 'day' ? dir : dir * 12)));
+  // Một thanh tiêu đề: bấm để đi lần lượt ngày -> tháng -> năm -> ngày.
+  const NEXT_MODE = { day: 'month', month: 'year', year: 'day' } as const;
+  const title = mode === 'day' ? `Tháng ${viewMonthNo}, ${viewYear}` : String(viewYear);
+  const titleHint = mode === 'day' ? 'date.picker.chooseMonth' : mode === 'month' ? 'date.picker.chooseYear' : 'date.picker.backToDays';
+  const toIsoMonth = (year: number, month: number) => `${year}-${String(month).padStart(2, '0')}-01` as IsoDate;
+  const gridCell = (key: string, testID: string, label: string, selected: boolean, disabled: boolean, onPress: () => void) => (
+    <Pressable
+      key={key}
+      testID={testID}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityState={{ selected, disabled }}
+      onPress={onPress}
+      style={[styles.calMonthCell, selected && styles.calCellSelected, disabled && styles.calCellDisabled]}
+    >
+      <Text style={[styles.calDayText, selected && styles.calDaySelected]}>{label}</Text>
+    </Pressable>
+  );
 
   return (
     <View style={styles.field}>
@@ -204,64 +224,113 @@ export function DateField(props: {
           <Pressable
             testID={`${id}-cal-prev`}
             accessibilityRole="button"
-            accessibilityLabel={t('date.picker.prevMonth')}
-            onPress={() => setViewMonth(startOfMonth(addMonthsClamped(firstOfMonth, -1)))}
+            accessibilityLabel={t(mode === 'day' ? 'date.picker.prevMonth' : 'date.picker.prevYear')}
+            onPress={() => step(-1)}
             style={styles.calNavBtn}
           >
             <Icon name="chevron-left" size={22} color={colors.onSurface} />
           </Pressable>
-          <Text style={styles.calMonthTitle}>{monthLabel(firstOfMonth)}</Text>
+          <Pressable
+            testID={`${id}-cal-title`}
+            accessibilityRole="button"
+            accessibilityLabel={`${title}. ${t(titleHint)}`}
+            onPress={() => setMode((m) => NEXT_MODE[m])}
+            style={[styles.calTitleBtn, mode !== 'day' && styles.calTitleBtnActive]}
+          >
+            <Text style={styles.calMonthTitle}>{title}</Text>
+            <Icon name={mode === 'year' ? 'expand-less' : 'expand-more'} size={18} color={colors.muted} />
+          </Pressable>
           <Pressable
             testID={`${id}-cal-next`}
             accessibilityRole="button"
-            accessibilityLabel={t('date.picker.nextMonth')}
-            onPress={() => setViewMonth(startOfMonth(addMonthsClamped(firstOfMonth, 1)))}
+            accessibilityLabel={t(mode === 'day' ? 'date.picker.nextMonth' : 'date.picker.nextYear')}
+            onPress={() => step(1)}
             style={styles.calNavBtn}
           >
             <Icon name="chevron-right" size={22} color={colors.onSurface} />
           </Pressable>
         </View>
-        <View style={styles.calWeekRow}>
-          {WEEKDAY_SHORT.map((w) => (
-            <Text key={w} style={styles.calWeekday}>
-              {w}
-            </Text>
-          ))}
-        </View>
-        <View style={styles.calGrid}>
-          {cells.map((d) => {
-            const inMonth = d.slice(0, 7) === currentMonthPrefix;
-            const selected = d === props.value;
-            const isToday = d === props.today;
-            const disabled = props.minDate !== undefined && d < props.minDate;
-            return (
-              <Pressable
-                key={d}
-                testID={`${id}-cal-day-${d}`}
-                disabled={disabled}
-                accessibilityRole="button"
-                accessibilityState={{ selected, disabled }}
-                onPress={() => !disabled && pick(d)}
-                style={[
-                  styles.calCell,
-                  isToday && !selected && styles.calCellToday,
-                  selected && styles.calCellSelected,
-                  disabled && styles.calCellDisabled,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.calDayText,
-                    !inMonth && styles.calDayMuted,
-                    isToday && !selected && styles.calDayToday,
-                    selected && styles.calDaySelected,
-                  ]}
-                >
-                  {Number(d.slice(8, 10))}
+        <View style={styles.calBody}>
+          {mode === 'month' ? (
+            <View style={styles.calMonthGrid}>
+              {Array.from({ length: 12 }, (_, i) => {
+                const month = toIsoMonth(viewYear, i + 1);
+                return gridCell(
+                  month,
+                  `${id}-cal-month-${i + 1}`,
+                  `Th ${i + 1}`,
+                  i + 1 === viewMonthNo,
+                  props.minDate !== undefined && month.slice(0, 7) < props.minDate.slice(0, 7),
+                  () => {
+                    setViewMonth(month);
+                    setMode('day');
+                  },
+                );
+              })}
+            </View>
+          ) : mode === 'year' ? (
+            <View style={styles.calMonthGrid}>
+              {Array.from({ length: 12 }, (_, i) => {
+                const year = yearPageStart + i;
+                return gridCell(
+                  String(year),
+                  `${id}-cal-year-${year}`,
+                  String(year),
+                  year === viewYear,
+                  props.minDate !== undefined && year < Number(props.minDate.slice(0, 4)),
+                  () => {
+                    setViewMonth(toIsoMonth(year, viewMonthNo));
+                    setMode('month'); // chọn năm xong thì chọn tiếp tháng, rồi ngày
+                  },
+                );
+              })}
+            </View>
+          ) : (
+            <>
+            <View style={styles.calWeekRow}>
+              {WEEKDAY_SHORT.map((w) => (
+                <Text key={w} style={styles.calWeekday}>
+                  {w}
                 </Text>
-              </Pressable>
-            );
-          })}
+              ))}
+            </View>
+            <View style={styles.calGrid}>
+              {cells.map((d) => {
+                const inMonth = d.slice(0, 7) === currentMonthPrefix;
+                const selected = d === props.value;
+                const isToday = d === props.today;
+                const disabled = props.minDate !== undefined && d < props.minDate;
+                return (
+                  <Pressable
+                    key={d}
+                    testID={`${id}-cal-day-${d}`}
+                    disabled={disabled}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected, disabled }}
+                    onPress={() => !disabled && pick(d)}
+                    style={[
+                      styles.calCell,
+                      isToday && !selected && styles.calCellToday,
+                      selected && styles.calCellSelected,
+                      disabled && styles.calCellDisabled,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.calDayText,
+                        !inMonth && styles.calDayMuted,
+                        isToday && !selected && styles.calDayToday,
+                        selected && styles.calDaySelected,
+                      ]}
+                    >
+                      {Number(d.slice(8, 10))}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            </>
+          )}
         </View>
         {!props.minDate || props.today >= props.minDate ? (
           <View style={styles.calFooter}>
@@ -324,6 +393,10 @@ export function SectionHeader(props: { title: string; actionLabel?: string; onAc
 
 const styles = StyleSheet.create({
   field: { gap: 6, marginBottom: 14 },
+  calTitleBtn: { minWidth: 168, justifyContent: 'center', minHeight: sizes.minTouch, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12, borderWidth: 1, borderColor: colors.border, borderRadius: sizes.radius },
+  calTitleBtnActive: { borderColor: colors.primary, backgroundColor: colors.secondaryContainer },
+  calMonthGrid: { flexDirection: 'row', flexWrap: 'wrap', paddingVertical: 8 },
+  calMonthCell: { width: '25%', minHeight: sizes.minTouch, borderRadius: sizes.radius, alignItems: 'center', justifyContent: 'center', marginVertical: 4 },
   label: { fontSize: 13, fontWeight: '600', color: colors.muted },
   inputWrap: {
     minHeight: sizes.minTouch + 2,
@@ -399,8 +472,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   calMonthTitle: { fontSize: 16, fontWeight: '700', color: colors.onSurface },
+  // 274 = hàng thứ (16 + 6) + 6 hàng ngày x 42.
+  calBody: { height: 274, justifyContent: 'center' },
   calWeekRow: { flexDirection: 'row', marginBottom: 6 },
-  calWeekday: { width: '14.28%', textAlign: 'center', fontSize: 12, fontWeight: '700', color: colors.muted },
+  calWeekday: { width: '14.28%', lineHeight: 16, textAlign: 'center', fontSize: 12, fontWeight: '700', color: colors.muted },
   calGrid: { flexDirection: 'row', flexWrap: 'wrap' },
   calCell: {
     width: '14.28%',
