@@ -1,11 +1,13 @@
-# F02 — Danh mục và thẻ (tag)
+# F02 — Danh mục và nhãn (tag)
 
-> Đường dẫn: `docs/specs/features/F02-categories-tags.md` · Pha 2 · Module: `transactions` (danh mục và thẻ thuộc `transactions`, DEC-01).
+> Đường dẫn: `docs/specs/features/F02-categories-tags.md` · Pha 2 · Module: `transactions` (danh mục và nhãn thuộc `transactions`, DEC-01).
 > Đọc trước: `00-overview.md`, `01-data-model.md` (bảng `categories`, `tags`, `transaction_tags`), `02-decisions.md` (DEC-10, 11, 12, 13, 25, 35, 36, 41), `F01-manual-transaction.md`.
 
 ## 1. Mục tiêu và nỗi đau giải quyết
 
-**Mục tiêu.** Người dùng phân loại mỗi khoản thu/chi vào một hạng mục, gắn thêm thẻ tự do để mô tả mịn hơn, tự thêm hạng mục của riêng mình, và sửa được khi phân loại sai.
+**Thuật ngữ.** Giao diện gọi là **"nhãn"** (trước đây là "thẻ", đổi để người dùng không nhầm với thẻ ngân hàng). Mã nguồn và cơ sở dữ liệu vẫn dùng `tag`.
+
+**Mục tiêu.** Người dùng phân loại mỗi khoản thu/chi vào một hạng mục, gắn thêm nhãn tự do để mô tả mịn hơn, tự thêm hạng mục của riêng mình, và sửa được khi phân loại sai.
 
 **Nỗi đau (định tính, từ khảo sát đối thủ của nhóm):** phân loại sai khó sửa; danh mục cố định không hợp thói quen. Số liệu khảo sát người dùng chưa được cung cấp (PRP-09), nên tệp này không trích số liệu nào.
 
@@ -16,8 +18,8 @@
 | REQ-F02-03 | Lưu trữ và khôi phục hạng mục |
 | REQ-F02-04 | Kiểm tra trùng tên khi thêm, sửa và khôi phục |
 | REQ-F02-05 | Đổi hạng mục của một giao dịch đã ghi (sửa phân loại sai) bằng ít chạm |
-| REQ-F02-06 | Gắn tối đa 5 thẻ vào giao dịch thu/chi; tạo thẻ mới ngay khi gõ |
-| REQ-F02-07 | Xem, đổi tên, xóa thẻ; lọc giao dịch theo thẻ (bộ lọc ở F01) |
+| REQ-F02-06 | Gắn tối đa 5 nhãn vào giao dịch thu/chi; tạo nhãn mới ngay khi gõ |
+| REQ-F02-07 | Xem, đổi tên, xóa nhãn; lọc giao dịch theo nhãn (bộ lọc ở F01) |
 | REQ-F02-08 | Bảng chọn hạng mục đầy đủ dùng lại ở nhiều chỗ |
 
 ## 2. Trong phạm vi / ngoài phạm vi
@@ -28,7 +30,7 @@
 | Thêm, sửa tên/biểu tượng/màu, lưu trữ, khôi phục | Xóa hạng mục vĩnh viễn; gộp hai hạng mục; sắp xếp lại thủ công |
 | Chọn biểu tượng và màu từ danh sách cố định | Tải ảnh làm biểu tượng, chọn màu tùy ý |
 | Đổi hạng mục của một giao dịch | Đổi hàng loạt hạng mục của nhiều giao dịch; tự động phân loại bằng quy tắc hay AI (tính năng nâng cao) |
-| Thẻ: gắn, tạo khi gõ, gợi ý, đổi tên, xóa | Màu cho thẻ; gộp thẻ; thẻ gắn vào chuyển ví |
+| Nhãn: gắn, tạo khi gõ, gợi ý, đổi tên, xóa | Màu cho nhãn; gộp nhãn; nhãn gắn vào chuyển ví |
 | | Kiểm tra hạng mục có đang được ngân sách (F04) hay định kỳ (F06) dùng khi lưu trữ (DEC-35) |
 
 ## 3. Dữ liệu liên quan
@@ -48,11 +50,11 @@ Bảng `categories`, `tags`, `transaction_tags` (xem DDL ở `01-data-model.md` 
 | `color` | `#RRGGBB` | Có | một trong `COLOR_PALETTE` (15 màu, mục 3.3) | màu đầu tiên của bảng màu chưa dùng, nếu hết thì `#616161` | Phải thuộc danh sách (so không phân biệt hoa thường, lưu chữ hoa) | `CATEGORY_COLOR_INVALID`: "Màu không hợp lệ." |
 | `id` | `Id` | Có (do `ui` tạo) | | tạo khi mở biểu mẫu thêm | Chống lưu hai lần (như BR-F01-09) | |
 
-### 3.2 Trường của thẻ
+### 3.2 Trường của nhãn
 
 | Trường | Kiểu | Bắt buộc | Miền giá trị | Quy tắc | Thông báo lỗi |
 |---|---|---|---|---|---|
-| `name` (khi gắn hoặc đổi tên) | chuỗi | Có | 1 đến 20 ký tự sau chuẩn hóa | Bỏ dấu `#` ở đầu, cắt đầu cuối, gộp khoảng trắng; cấm `,`, `#` bên trong và ký tự điều khiển (DEC-36) | `TAG_NAME_REQUIRED`: "Tên thẻ không được để trống." · `TAG_NAME_TOO_LONG`: "Tên thẻ tối đa 20 ký tự." · `TAG_NAME_INVALID`: "Tên thẻ không được chứa dấu phẩy hoặc dấu #." · `TAG_NAME_TAKEN`: "Thẻ này đã tồn tại." (chỉ khi đổi tên) |
+| `name` (khi gắn hoặc đổi tên) | chuỗi | Có | 1 đến 20 ký tự sau chuẩn hóa | Bỏ dấu `#` ở đầu, cắt đầu cuối, gộp khoảng trắng; cấm `,`, `#` bên trong và ký tự điều khiển (DEC-36) | `TAG_NAME_REQUIRED`: "Tên nhãn không được để trống." · `TAG_NAME_TOO_LONG`: "Tên nhãn tối đa 20 ký tự." · `TAG_NAME_INVALID`: "Tên nhãn không được chứa dấu phẩy hoặc dấu #." · `TAG_NAME_TAKEN`: "Nhãn này đã tồn tại." (chỉ khi đổi tên) |
 
 ### 3.3 Hằng số (đặt ở `src/core/palette.ts`)
 
@@ -92,15 +94,15 @@ export interface TagWithCount extends Tag { usageCount: number }   // chỉ đ�
 | BR-F02-05 | Thêm hạng mục | Từ chối khi đã có 50 hạng mục chưa lưu trữ cùng loại (dự kiến). Hạng mục mới: `is_default = 0`, `code = NULL`, `sort_order = max + 1` | Không | Đã có 50 hạng mục chi chưa lưu trữ → `CATEGORY_LIMIT`: "Mỗi loại tối đa 50 hạng mục. Hãy lưu trữ bớt hạng mục không dùng." Đang có `sort_order` lớn nhất của loại chi là 10 → hạng mục mới có `sort_order = 11` |
 | BR-F02-06 | Lưu trữ hạng mục | Đặt `archived_at = Clock.now()`; hạng mục biến khỏi danh sách chọn; giao dịch cũ không đổi; ngân sách, định kỳ đang dùng không bị đụng (DEC-35) | Hai hạng mục `other_expense` và `other_income` không được lưu trữ: `CATEGORY_PROTECTED`: "Không thể lưu trữ hạng mục này." Lưu trữ hạng mục đã lưu trữ: thành công, không đổi gì | Lưu trữ `Giải trí` → giao dịch `Giải trí` cũ vẫn hiển thị tên `Giải trí`; trong biểu mẫu thêm không còn chip `Giải trí` |
 | BR-F02-07 | Khôi phục hạng mục | Đặt `archived_at = NULL`. Nếu đã có hạng mục chưa lưu trữ cùng loại trùng `name_key` thì từ chối | Không | Lưu trữ `Giải trí`, tạo mới `giải trí`, rồi khôi phục `Giải trí` → `CATEGORY_RESTORE_CONFLICT`: "Đã có hạng mục khác trùng tên. Hãy đổi tên hạng mục đó trước." |
-| BR-F02-08 | Chuẩn hóa tên thẻ | Theo bảng 3.2; hai thẻ cùng `name_key` là một thẻ | Không | `"#đi chơi "` → `đi chơi`; `"##  Du   lịch"` → `Du lịch`; `"###"` → rỗng → `TAG_NAME_REQUIRED`; `"a,b"` → `TAG_NAME_INVALID` |
-| BR-F02-09 | Gắn thẻ vào giao dịch | Thực hiện qua `tagNames` của F01 (tạo, sửa giao dịch). Ở `ui`, ký tự `,` và phím Enter hoặc nút **Thêm** chốt một thẻ; gõ `a,b` thì thành hai thẻ `a` và `b`. Thẻ chưa có sẽ được tạo cùng lúc với giao dịch. Tối đa 5 thẻ khác nhau. Không gắn thẻ vào chuyển ví | Không | Giao dịch đã có 5 thẻ, thêm thẻ thứ 6 → ui báo `TAG_TOO_MANY`: "Mỗi giao dịch tối đa 5 thẻ." |
-| BR-F02-10 | Đổi tên thẻ | Chuẩn hóa và kiểm tra như BR-F02-08. Nếu `name_key` mới trùng thẻ **khác** → `TAG_NAME_TAKEN` (không gộp tự động). Đổi chỉ hoa/thường của chính nó là hợp lệ | Không | Có `đi chơi` và `đi làm`; đổi `đi làm` thành `Đi Chơi` → `TAG_NAME_TAKEN`; đổi `đi chơi` thành `Đi chơi` → hợp lệ, `name = 'Đi chơi'`, `name_key = 'đi chơi'` |
-| BR-F02-11 | Xóa thẻ | Xóa dòng `tags`; các liên kết `transaction_tags` bị xóa theo; giao dịch giữ nguyên. Trước khi xóa, ui hỏi xác nhận kèm số giao dịch (chưa xóa mềm) bị gỡ thẻ | Không | Thẻ `đi chơi` gắn ở 3 giao dịch chưa xóa: hộp "Xóa thẻ #đi chơi? Thẻ sẽ bị gỡ khỏi 3 giao dịch." Sau khi xóa: 0 liên kết, số giao dịch không đổi |
-| BR-F02-12 | Thẻ không còn giao dịch nào | Vẫn tồn tại, hiện "0 giao dịch" trong SCR-22; không tự xóa | Không | Giao dịch cuối dùng thẻ bị xóa mềm → số đếm của thẻ là 0 |
-| BR-F02-13 | Gợi ý thẻ khi gõ | Lọc các thẻ hiện có theo `name_key` chứa chuỗi đã chuẩn hóa; sắp theo `usageCount` giảm dần, hòa thì theo thứ tự tên tiếng Việt (DEC-41); tối đa 8 gợi ý. Chuỗi rỗng trả 8 thẻ dùng nhiều nhất. Bỏ qua thẻ đã chọn cho giao dịch này | Không | Có `đi chơi` (3), `đi làm` (1), `du lịch` (1): gõ `đi` → `đi chơi`, `đi làm` |
+| BR-F02-08 | Chuẩn hóa tên nhãn | Theo bảng 3.2; hai nhãn cùng `name_key` là một nhãn | Không | `"#đi chơi "` → `đi chơi`; `"##  Du   lịch"` → `Du lịch`; `"###"` → rỗng → `TAG_NAME_REQUIRED`; `"a,b"` → `TAG_NAME_INVALID` |
+| BR-F02-09 | Gắn nhãn vào giao dịch | Thực hiện qua `tagNames` của F01 (tạo, sửa giao dịch). Ở `ui`, ký tự `,` và phím Enter hoặc nút **Thêm** chốt một nhãn; gõ `a,b` thì thành hai nhãn `a` và `b`. Nhãn chưa có sẽ được tạo cùng lúc với giao dịch. Tối đa 5 nhãn khác nhau. Không gắn nhãn vào chuyển ví | Không | Giao dịch đã có 5 nhãn, thêm nhãn thứ 6 → ui báo `TAG_TOO_MANY`: "Mỗi giao dịch tối đa 5 nhãn." |
+| BR-F02-10 | Đổi tên nhãn | Chuẩn hóa và kiểm tra như BR-F02-08. Nếu `name_key` mới trùng nhãn **khác** → `TAG_NAME_TAKEN` (không gộp tự động). Đổi chỉ hoa/thường của chính nó là hợp lệ | Không | Có `đi chơi` và `đi làm`; đổi `đi làm` thành `Đi Chơi` → `TAG_NAME_TAKEN`; đổi `đi chơi` thành `Đi chơi` → hợp lệ, `name = 'Đi chơi'`, `name_key = 'đi chơi'` |
+| BR-F02-11 | Xóa nhãn | Xóa dòng `tags`; các liên kết `transaction_tags` bị xóa theo; giao dịch giữ nguyên. Trước khi xóa, ui hỏi xác nhận kèm số giao dịch (chưa xóa mềm) bị gỡ nhãn | Không | Nhãn `đi chơi` gắn ở 3 giao dịch chưa xóa: hộp "Xóa nhãn #đi chơi? Nhãn sẽ bị gỡ khỏi 3 giao dịch." Sau khi xóa: 0 liên kết, số giao dịch không đổi |
+| BR-F02-12 | Nhãn không còn giao dịch nào | Vẫn tồn tại, hiện "0 giao dịch" trong SCR-22; không tự xóa | Không | Giao dịch cuối dùng nhãn bị xóa mềm → số đếm của nhãn là 0 |
+| BR-F02-13 | Gợi ý nhãn khi gõ | Lọc các nhãn hiện có theo `name_key` chứa chuỗi đã chuẩn hóa; sắp theo `usageCount` giảm dần, hòa thì theo thứ tự tên tiếng Việt (DEC-41); tối đa 8 gợi ý. Chuỗi rỗng trả 8 nhãn dùng nhiều nhất. Bỏ qua nhãn đã chọn cho giao dịch này | Không | Có `đi chơi` (3), `đi làm` (1), `du lịch` (1): gõ `đi` → `đi chơi`, `đi làm` |
 | BR-F02-14 | Đổi hạng mục của giao dịch đã ghi (`changeCategory`) | Chỉ đổi `category_id` (và `updated_at`) của giao dịch chi/thu chưa xóa. Hạng mục mới phải cùng loại với giao dịch, chưa lưu trữ. Phát `onChanged` (`update`). Nếu hạng mục không đổi thì trả thành công, không ghi, không phát sự kiện | Dòng chuyển ví: `TRANSFER_HAS_NO_CATEGORY`: "Chuyển ví không có hạng mục." | Giao dịch chi 50.000đ `Ăn uống` đổi sang `Di chuyển`: tổng chi `Ăn uống` kỳ đó giảm 50.000đ, `Di chuyển` tăng 50.000đ |
 | BR-F02-15 | Thứ tự hiển thị hạng mục | `sort_order` tăng dần, hòa thì `created_at`, rồi `id`. Chuỗi hạng mục đã lưu trữ hiện ở mục riêng "Đã lưu trữ", cùng thứ tự | Không | Mặc định chi: Ăn uống, Di chuyển, Nhà ở, Hóa đơn & tiện ích, Mua sắm, Giải trí, Sức khỏe, Học tập, Quà tặng & hiếu hỉ, Khác |
-| BR-F02-16 | Thứ tự hiển thị thẻ | Theo thứ tự tên tiếng Việt (DEC-41), không dùng thứ tự của SQLite | Không | `['Đi chơi','du lịch','Ăn vặt','Ăn uống']` → `['Ăn uống','Ăn vặt','du lịch','Đi chơi']` |
+| BR-F02-16 | Thứ tự hiển thị nhãn | Theo thứ tự tên tiếng Việt (DEC-41), không dùng thứ tự của SQLite | Không | `['Đi chơi','du lịch','Ăn vặt','Ăn uống']` → `['Ăn uống','Ăn vặt','du lịch','Đi chơi']` |
 
 ## 5. Luồng
 
@@ -122,10 +124,10 @@ export interface TagWithCount extends Tag { usageCount: number }   // chỉ đ�
 | 5.2.c | Khôi phục | SCR-20 mở mục "Đã lưu trữ" → chạm hạng mục → **Khôi phục** |
 | 5.2.d | Đổi hạng mục nhanh cho giao dịch | Ở SCR-12 giữ lâu (long-press) một dòng chi/thu → mở SCR-24 chế độ "Đổi hạng mục" → chạm hạng mục mới → đóng, hiện "Đã đổi hạng mục". Tổng 2 chạm (giữ lâu + chạm). Dòng chuyển ví không mở được |
 | 5.2.e | "Xem tất cả" từ SCR-10 | Mở SCR-24 chế độ "Chọn" → chạm hạng mục → đóng, ô hạng mục của biểu mẫu cập nhật |
-| 5.2.f | Gắn thẻ ở SCR-10/11 | Chạm ô "Thẻ"; gõ chữ; chọn gợi ý hoặc bấm Enter/**Thêm**/gõ dấu phẩy; thẻ thành chip có ×; bấm × bỏ thẻ |
-| 5.2.g | Đổi tên thẻ | SCR-22 chạm một thẻ → SCR-23 (bảng trượt): sửa tên → **Lưu** |
-| 5.2.h | Xóa thẻ | SCR-23 bấm **Xóa thẻ** → hộp xác nhận kèm số giao dịch → **Xóa** |
-| 5.2.i | Lọc giao dịch theo thẻ | SCR-22 chạm biểu tượng bộ lọc của thẻ (hoặc SCR-13 trường Thẻ) → mở SCR-12 với `TransactionFilter { tagId }` |
+| 5.2.f | Gắn nhãn ở SCR-10/11 | Chạm ô "Nhãn"; gõ chữ; chọn gợi ý hoặc bấm Enter/**Thêm**/gõ dấu phẩy; nhãn thành chip có ×; bấm × bỏ nhãn |
+| 5.2.g | Đổi tên nhãn | SCR-22 chạm một nhãn → SCR-23 (bảng trượt): sửa tên → **Lưu** |
+| 5.2.h | Xóa nhãn | SCR-23 bấm **Xóa nhãn** → hộp xác nhận kèm số giao dịch → **Xóa** |
+| 5.2.i | Lọc giao dịch theo nhãn | SCR-22 chạm biểu tượng bộ lọc của nhãn (hoặc SCR-13 trường Nhãn) → mở SCR-12 với `TransactionFilter { tagId }` |
 
 ## 6. Màn hình
 
@@ -171,32 +173,32 @@ Route: `app/settings/category/[id].tsx` (`new` khi thêm).
 | Lỗi | Lỗi ô (bảng 3.1); lỗi ghi: "Không lưu được hạng mục. Vui lòng thử lại."; hạng mục không còn: "Hạng mục không còn tồn tại." và đóng |
 | Thành công | Đóng màn hình, thanh thông báo như SCR-20 |
 
-### 6.3 SCR-22 Quản lý thẻ
+### 6.3 SCR-22 Quản lý nhãn
 
 Route: `app/settings/tags.tsx`.
 
 | Thành phần | Nội dung |
 |---|---|
-| Thanh tiêu đề | "Thẻ" |
-| Một dòng thẻ | `#tên`, "n giao dịch"; chạm → SCR-23; biểu tượng lọc → SCR-12 lọc theo thẻ |
+| Thanh tiêu đề | "Nhãn" |
+| Một dòng nhãn | `#tên`, "n giao dịch"; chạm → SCR-23; biểu tượng lọc → SCR-12 lọc theo nhãn |
 | Ô tìm | Lọc theo tên (cùng quy tắc BR-F02-13) |
 
 | Trạng thái | Hiển thị |
 |---|---|
-| Trống | "Chưa có thẻ nào. Bạn có thể thêm thẻ khi ghi giao dịch." |
+| Trống | "Chưa có nhãn nào. Dùng nhãn để gom các khoản cùng một việc, ví dụ: du lịch Đà Lạt. Gắn nhãn ngay khi ghi giao dịch." |
 | Đang tải | 6 dòng khung xám |
 | Có dữ liệu | Danh sách theo BR-F02-16 |
-| Lỗi | "Không tải được thẻ." + **Thử lại** |
-| Thành công | Thanh "Đã đổi tên thẻ" / "Đã xóa thẻ" |
+| Lỗi | "Không tải được nhãn." + **Thử lại** |
+| Thành công | Thanh "Đã đổi tên nhãn" / "Đã xóa nhãn" |
 
-### 6.4 SCR-23 Sửa thẻ (bảng trượt)
+### 6.4 SCR-23 Sửa nhãn (bảng trượt)
 
 | Thành phần | Nội dung |
 |---|---|
-| Tên | Ô một dòng, nhãn "Tên thẻ", bộ đếm `n/20` |
-| Nút | **Lưu**, **Xóa thẻ** (màu đỏ) |
+| Tên | Ô một dòng, nhãn "Tên nhãn", bộ đếm `n/20` |
+| Nút | **Lưu**, **Xóa nhãn** (màu đỏ) |
 
-Trạng thái: trống (không có), đang tải (không có, dữ liệu đã có khi mở), có dữ liệu (tên hiện tại), lỗi (lỗi ô theo bảng 3.2; lỗi ghi "Không lưu được thẻ. Vui lòng thử lại."), thành công (đóng bảng, thanh thông báo). Hộp xác nhận xóa: "Xóa thẻ #{tên}? Thẻ sẽ bị gỡ khỏi {n} giao dịch." với **Hủy**, **Xóa**; khi n = 0: "Xóa thẻ #{tên}?".
+Trạng thái: trống (không có), đang tải (không có, dữ liệu đã có khi mở), có dữ liệu (tên hiện tại), lỗi (lỗi ô theo bảng 3.2; lỗi ghi "Không lưu được nhãn. Vui lòng thử lại."), thành công (đóng bảng, thanh thông báo). Hộp xác nhận xóa: "Xóa nhãn #{tên}? Nhãn sẽ bị gỡ khỏi {n} giao dịch." với **Hủy**, **Xóa**; khi n = 0: "Xóa nhãn #{tên}?".
 
 ### 6.5 SCR-24 Bảng chọn hạng mục (bảng trượt, dùng chung)
 
@@ -210,15 +212,15 @@ Hai chế độ: `pick` (trả id cho màn hình gọi) và `change` (áp dụng
 
 Trạng thái: trống ("Không tìm thấy hạng mục"), đang tải (khung xám), có dữ liệu, lỗi ("Không tải được hạng mục." + **Thử lại**; lỗi đổi: "Không đổi được hạng mục. Vui lòng thử lại."), thành công (bảng đóng; chế độ `change` hiện "Đã đổi hạng mục").
 
-### 6.6 SCR-25 Nhập và chọn thẻ (thành phần nhúng trong SCR-10/11)
+### 6.6 SCR-25 Nhập và chọn nhãn (thành phần nhúng trong SCR-10/11)
 
 | Thành phần | Nội dung |
 |---|---|
-| Chip thẻ đã chọn | Mỗi thẻ một chip `#tên` có ×; tối đa 5 |
-| Ô gõ | Nhãn "Thẻ (không bắt buộc)"; gõ chữ để lọc gợi ý; dấu phẩy, Enter, nút **Thêm** chốt thẻ |
-| Danh sách gợi ý | Tối đa 8 (BR-F02-13); chạm để chọn. Dòng cuối "Tạo thẻ #{chuỗi gõ}" khi chuỗi hợp lệ và chưa có thẻ trùng |
+| Chip nhãn đã chọn | Mỗi nhãn một chip `#tên` có ×; tối đa 5 |
+| Ô gõ | Nhãn "Nhãn (không bắt buộc)"; chữ mờ trong ô "Ví dụ: du lịch, công tác"; gõ chữ để lọc gợi ý; dấu phẩy, Enter, nút **Thêm** chốt nhãn |
+| Danh sách gợi ý | Tối đa 8 (BR-F02-13); chạm để chọn. Dòng cuối "Tạo nhãn #{chuỗi gõ}" khi chuỗi hợp lệ và chưa có nhãn trùng |
 
-Trạng thái: trống (chưa chọn thẻ, hiện gợi ý 8 thẻ dùng nhiều), đang tải (không có nhãn riêng, gợi ý hiện sau khi tải), có dữ liệu, lỗi (lỗi tên thẻ hiện dưới ô gõ; quá 5 thẻ: "Mỗi giao dịch tối đa 5 thẻ."), thành công (thẻ thành chip).
+Trạng thái: trống (chưa chọn nhãn, hiện gợi ý 8 nhãn dùng nhiều), đang tải (không có nhãn riêng, gợi ý hiện sau khi tải), có dữ liệu, lỗi (lỗi tên nhãn hiện dưới ô gõ; quá 5 nhãn: "Mỗi giao dịch tối đa 5 nhãn."), thành công (nhãn thành chip).
 
 ## 7. Hợp đồng `logic`
 
@@ -260,7 +262,7 @@ export interface TagService {
 | `update` | `VALIDATION_FAILED` (như trên, trừ `CATEGORY_LIMIT`), `CATEGORY_NOT_FOUND`, `CATEGORY_ARCHIVED_READONLY` |
 | `archive` | `CATEGORY_NOT_FOUND`, `CATEGORY_PROTECTED` |
 | `restore` | `CATEGORY_NOT_FOUND`, `CATEGORY_RESTORE_CONFLICT` |
-| `TagService.rename` | `TAG_NOT_FOUND` ("Thẻ không còn tồn tại."), một trong `TAG_NAME_REQUIRED`, `TAG_NAME_TOO_LONG`, `TAG_NAME_INVALID`, `TAG_NAME_TAKEN` |
+| `TagService.rename` | `TAG_NOT_FOUND` ("Nhãn không còn tồn tại."), một trong `TAG_NAME_REQUIRED`, `TAG_NAME_TOO_LONG`, `TAG_NAME_INVALID`, `TAG_NAME_TAKEN` |
 | `TagService.remove` | `TAG_NOT_FOUND` |
 | `TransactionService.changeCategory` | `TRANSACTION_NOT_FOUND`, `TRANSFER_HAS_NO_CATEGORY`, `CATEGORY_NOT_FOUND`, `CATEGORY_KIND_MISMATCH`, `CATEGORY_ARCHIVED` |
 
@@ -295,7 +297,7 @@ export interface CategoryRepo {
 }
 export interface TagRepo {
   listWithCount(): Promise<TagWithCount[]>;
-  searchWithCount(nameKeyContains: string): Promise<TagWithCount[]>;         // trả mọi thẻ khớp; logic sắp xếp và cắt 8
+  searchWithCount(nameKeyContains: string): Promise<TagWithCount[]>;         // trả mọi nhãn khớp; logic sắp xếp và cắt 8
   findById(id: Id): Promise<Tag | null>;
   findByNameKey(nameKey: string): Promise<Tag | null>;
   rename(id: Id, name: string, nameKey: string): Promise<boolean>;
@@ -315,7 +317,7 @@ Truy vấn chính (đã chạy thử trong SQLite):
 | `firstActive` | như `list` với `archived_at IS NULL` và `LIMIT 1` |
 | `setArchived` | `UPDATE categories SET archived_at = :at, updated_at = :now WHERE id = :id`. Khôi phục trùng `name_key` bị chỉ mục `ux_categories_kind_name` chặn (lỗi `UNIQUE`); `data` đổi thành lỗi miền `CATEGORY_RESTORE_CONFLICT` |
 
-Thẻ (`usage_count` chỉ đếm giao dịch chưa xóa mềm):
+Nhãn (`usage_count` chỉ đếm giao dịch chưa xóa mềm):
 
 ```sql
 -- listWithCount (logic sắp xếp lại theo compareNamesVi, không dựa vào thứ tự SQL)
@@ -334,7 +336,7 @@ JOIN transactions t ON t.id = tt.transaction_id AND t.deleted_at IS NULL
 WHERE tt.tag_id = :id;
 ```
 
-Bảng kiểm tra truy vấn (dữ liệu mẫu: thẻ `đi chơi` gắn ở 4 giao dịch trong đó 1 đã xóa mềm; `đi làm` ở 1; `du lịch` ở 1; `ăn_vặt` và `100%` không gắn):
+Bảng kiểm tra truy vấn (dữ liệu mẫu: nhãn `đi chơi` gắn ở 4 giao dịch trong đó 1 đã xóa mềm; `đi làm` ở 1; `du lịch` ở 1; `ăn_vặt` và `100%` không gắn):
 
 | Truy vấn | Kết quả |
 |---|---|
@@ -356,12 +358,12 @@ Bảng kiểm tra truy vấn (dữ liệu mẫu: thẻ `đi chơi` gắn ở 4 g
 | Đổi hạng mục sang hạng mục đã lưu trữ | `CATEGORY_ARCHIVED` |
 | Khôi phục hạng mục khi đã đủ 50 hạng mục chưa lưu trữ | Cho phép khôi phục (giới hạn chỉ chặn khi thêm mới). Có thể vượt 50; thêm mới tiếp theo bị chặn |
 | Bấm **Lưu** hạng mục hai lần | Một hạng mục (khóa chính trùng thì coi là đã lưu) |
-| Gõ thẻ `#` đơn lẻ | `TAG_NAME_REQUIRED` |
-| Gõ thẻ dài 21 ký tự | `TAG_NAME_TOO_LONG` |
-| Thẻ có chữ in hoa khác nhau, ví dụ `Du lịch` và `du lịch` | Là một thẻ; giữ cách viết của lần tạo đầu |
-| Xóa thẻ đang gắn vào giao dịch đã xóa mềm | Liên kết bị xóa; hoàn tác giao dịch về sau sẽ không còn thẻ đó. Chấp nhận |
+| Gõ nhãn `#` đơn lẻ | `TAG_NAME_REQUIRED` |
+| Gõ nhãn dài 21 ký tự | `TAG_NAME_TOO_LONG` |
+| Nhãn có chữ in hoa khác nhau, ví dụ `Du lịch` và `du lịch` | Là một nhãn; giữ cách viết của lần tạo đầu |
+| Xóa nhãn đang gắn vào giao dịch đã xóa mềm | Liên kết bị xóa; hoàn tác giao dịch về sau sẽ không còn nhãn đó. Chấp nhận |
 | Đổi tên hạng mục mặc định `Khác` | Cho phép; vẫn không lưu trữ được (bảo vệ theo `code`) |
-| Danh sách gợi ý khi chưa có thẻ nào | Không hiện gợi ý; chỉ có dòng "Tạo thẻ #…" khi đang gõ |
+| Danh sách gợi ý khi chưa có nhãn nào | Không hiện gợi ý; chỉ có dòng "Tạo nhãn #…" khi đang gõ |
 | `localeCompare('vi')` không có trên thiết bị | Sắp theo `name_key` (thứ tự mã Unicode); thứ tự có thể lệch chuẩn tiếng Việt nhưng ổn định. Ghi nhận ở OQ-08 |
 
 ## 10. Phụ thuộc module và kiểm tra vòng
@@ -390,13 +392,13 @@ F02 cùng module `transactions` với F01, nên không có import chéo module. 
 | AC-F02-09 | **Given** `Giải trí` đã lưu trữ và đã có hạng mục `giải trí` mới, **when** khôi phục `Giải trí`, **then** hiện "Đã có hạng mục khác trùng tên. Hãy đổi tên hạng mục đó trước." |
 | AC-F02-10 | **Given** giao dịch chi 50.000đ `Ăn uống`, **when** giữ lâu dòng đó ở SCR-12 và chạm `Di chuyển`, **then** đúng 2 chạm, giao dịch hiện `Di chuyển`, số tiền và ngày không đổi |
 | AC-F02-11 | **Given** một dòng chuyển ví, **when** giữ lâu, **then** không mở bảng đổi hạng mục |
-| AC-F02-12 | **Given** SCR-10, **when** gõ `đi chơi,du lịch` trong ô thẻ, **then** hiện hai chip `#đi chơi` và `#du lịch` |
-| AC-F02-13 | **Given** đã chọn 5 thẻ, **when** thêm thẻ thứ 6, **then** hiện "Mỗi giao dịch tối đa 5 thẻ." và không thêm |
-| AC-F02-14 | **Given** thẻ `đi chơi` gắn ở 3 giao dịch, **when** xóa thẻ, **then** hộp xác nhận ghi "gỡ khỏi 3 giao dịch"; sau khi xóa, 3 giao dịch vẫn còn nhưng không có thẻ đó |
-| AC-F02-15 | **Given** thẻ `đi chơi` và `đi làm`, **when** đổi tên `đi làm` thành `Đi Chơi`, **then** hiện "Thẻ này đã tồn tại." |
-| AC-F02-16 | **Given** có thẻ `đi chơi` (3 giao dịch), `đi làm` (1), `du lịch` (1), **when** gõ `đi` ở ô thẻ, **then** gợi ý theo thứ tự `đi chơi`, `đi làm` |
-| AC-F02-17 | **Given** SCR-22, **when** xem danh sách, **then** thẻ sắp theo thứ tự tiếng Việt và mỗi thẻ có số giao dịch chưa xóa |
-| AC-F02-18 | **Given** chế độ máy bay, **when** thêm, sửa, lưu trữ hạng mục và quản lý thẻ, **then** mọi thao tác thành công |
+| AC-F02-12 | **Given** SCR-10, **when** gõ `đi chơi,du lịch` trong ô nhãn, **then** hiện hai chip `#đi chơi` và `#du lịch` |
+| AC-F02-13 | **Given** đã chọn 5 nhãn, **when** thêm nhãn thứ 6, **then** hiện "Mỗi giao dịch tối đa 5 nhãn." và không thêm |
+| AC-F02-14 | **Given** nhãn `đi chơi` gắn ở 3 giao dịch, **when** xóa nhãn, **then** hộp xác nhận ghi "gỡ khỏi 3 giao dịch"; sau khi xóa, 3 giao dịch vẫn còn nhưng không có nhãn đó |
+| AC-F02-15 | **Given** nhãn `đi chơi` và `đi làm`, **when** đổi tên `đi làm` thành `Đi Chơi`, **then** hiện "Nhãn này đã tồn tại." |
+| AC-F02-16 | **Given** có nhãn `đi chơi` (3 giao dịch), `đi làm` (1), `du lịch` (1), **when** gõ `đi` ở ô nhãn, **then** gợi ý theo thứ tự `đi chơi`, `đi làm` |
+| AC-F02-17 | **Given** SCR-22, **when** xem danh sách, **then** nhãn sắp theo thứ tự tiếng Việt và mỗi nhãn có số giao dịch chưa xóa |
+| AC-F02-18 | **Given** chế độ máy bay, **when** thêm, sửa, lưu trữ hạng mục và quản lý nhãn, **then** mọi thao tác thành công |
 
 ## 12. Test case cho `core` và `logic`
 
@@ -467,7 +469,7 @@ Dữ liệu: `đi chơi` (3), `đi làm` (1), `du lịch` (1).
 |---|---|---|
 | TC-F02-41 | `list()` | `['du lịch','đi chơi','đi làm']` theo thứ tự tiếng Việt (không theo thứ tự SQL) |
 | TC-F02-42 | `search('đi')` | `[đi chơi (3), đi làm (1)]` |
-| TC-F02-43 | `search('')` | tối đa 8 thẻ; thứ tự `đi chơi` (3), rồi `du lịch` (1) và `đi làm` (1) theo thứ tự tiếng Việt |
+| TC-F02-43 | `search('')` | tối đa 8 nhãn; thứ tự `đi chơi` (3), rồi `du lịch` (1) và `đi làm` (1) theo thứ tự tiếng Việt |
 | TC-F02-44 | `search('đi', ['đi chơi'])` | `[đi làm (1)]` |
 | TC-F02-45 | `search('  ĐI ')` | như `search('đi')` (chuẩn hóa trước) |
 | TC-F02-46 | `rename(id của 'đi làm', 'Đi Chơi')` | `error.code='TAG_NAME_TAKEN'` |
@@ -496,7 +498,7 @@ Giao dịch `t1`: chi, `cat_food`, 50.000đ, 2026-11-25. Dòng `o1`: `transfer_o
 | Mã | Yêu cầu | Số đo (dự kiến) |
 |---|---|---|
 | REQ-F02-NFR-01 | Mở SCR-24 (bảng chọn hạng mục) | ≤ 150 ms |
-| REQ-F02-NFR-02 | Gợi ý thẻ khi gõ | ≤ 100 ms sau mỗi ký tự với 200 thẻ |
+| REQ-F02-NFR-02 | Gợi ý nhãn khi gõ | ≤ 100 ms sau mỗi ký tự với 200 nhãn |
 | REQ-F02-NFR-03 | Đổi hạng mục từ giữ lâu đến thấy kết quả | ≤ 300 ms |
 | REQ-F02-NFR-04 | Tính nhất quán | Không bao giờ có hai hạng mục chưa lưu trữ cùng loại trùng `name_key` (có chỉ mục duy nhất ở DB) |
 
@@ -506,4 +508,4 @@ Giao dịch `t1`: chi, `cat_food`, 50.000đ, 2026-11-25. Dòng `o1`: `transfer_o
 |---|---|---|
 | OQ-08 | `localeCompare(..., 'vi')` có chạy đúng trên thiết bị Android thật (Hermes) không? | Dùng; nếu không có thì rơi về so `name_key`. [Cần kiểm chứng trên máy thật] |
 | OQ-09 | Có cho gộp hai hạng mục (chuyển mọi giao dịch từ A sang B rồi lưu trữ A) không? | Không ở đợt này; dùng đổi hạng mục từng giao dịch (BR-F02-14) |
-| DEC-35, 36, 41 | Lưu trữ không đụng ngân sách/định kỳ; luật tên thẻ; sắp xếp tiếng Việt | Xem `02-decisions.md` |
+| DEC-35, 36, 41 | Lưu trữ không đụng ngân sách/định kỳ; luật tên nhãn; sắp xếp tiếng Việt | Xem `02-decisions.md` |

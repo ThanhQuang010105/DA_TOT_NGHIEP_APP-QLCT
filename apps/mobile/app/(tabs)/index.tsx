@@ -334,7 +334,9 @@ function BillBlock() {
   const { state, reload } = useLoad(async () => {
     const due = await s.recurring.listDue();
     const upcoming = await s.recurring.listUpcoming(7);
-    return [...due, ...upcoming].slice(0, 3);
+    // Kỳ "nhắc trước" chưa đến hạn nằm ở cả hai danh sách (BR-F06-08 và BR-F06-19): chỉ giữ một dòng.
+    const unique = new Map([...due, ...upcoming].map((d) => [d.ruleId + d.dueOn, d]));
+    return [...unique.values()].slice(0, 3);
   });
   if (state.status === 'ready' && state.data.length === 0) return null;
   const count = state.status === 'ready' ? state.data.length : undefined;
