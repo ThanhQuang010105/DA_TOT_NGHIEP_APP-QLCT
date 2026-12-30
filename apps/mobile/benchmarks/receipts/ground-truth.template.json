@@ -1,0 +1,28 @@
+{
+  "today": "2027-01-01",
+  "note": "Copy file này thành ground-truth.json và đặt 20 ảnh đã che thông tin tài khoản/họ tên vào thư mục images/ (không commit ảnh thật lên Git).",
+  "items": [
+    {
+      "id": "R01",
+      "imageFile": "images/r01_highlands.jpg",
+      "source": "receipt_image",
+      "kind": "expense",
+      "amountVnd": 77000,
+      "occurredOn": "2026-12-29",
+      "merchantName": "Highlands Coffee",
+      "categoryCode": "food",
+      "offlineRawText": "HIGHLANDS COFFEE\nNgay: 29/12/2026\nPhin Sua Da  2  29.000  58.000\nBanh Mi Que  1  19.000  19.000\nTong cong: 77.000 d"
+    },
+    {
+      "id": "S01",
+      "imageFile": "images/s01_vcb_transfer.jpg",
+      "source": "screenshot_image",
+      "kind": "expense",
+      "amountVnd": 150000,
+      "occurredOn": "2026-12-30",
+      "merchantName": "Petrolimex",
+      "categoryCode": "transport",
+      "offlineRawText": "VCB Digibank\nChuyen tien thanh cong\n150,000 VND\n30/12/2026\nMa giao dich: FT263640123456\nNoi dung: Do xang Petrolimex"
+    }
+  ]
+}

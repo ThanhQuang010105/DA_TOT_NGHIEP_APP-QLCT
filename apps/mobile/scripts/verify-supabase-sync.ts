@@ -213,6 +213,10 @@ async function main(): Promise<void> {
     if (curAfterB.data.session?.user?.id !== sessionA.userId) {
       await supabaseA.auth.signInWithPassword({ email, password }).catch(() => {});
     }
+    await supabaseA.storage
+      .from('receipts')
+      .remove([`${sessionA.userId}/${txId}.jpg`])
+      .catch(() => {});
     await deleteUserRemoteTables(supabaseA, sessionA.userId, 'User A');
   };
 
@@ -641,6 +645,23 @@ async function main(): Promise<void> {
       `[verify] Live Supabase Realtime 11-table verified (SUBSCRIBED, events=[${[...receivedRealtimeTables].join(',')}])`,
     );
 
+    // 4d-bis. Live Supabase Storage bucket `receipts` (0004_receipt_storage.sql): upload + signed URL + cross-account RLS
+    const receiptPathA = `${sessionA.userId}/${txId}.jpg`;
+    const tinyJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    const uploadA = await supabaseA.storage
+      .from('receipts')
+      .upload(receiptPathA, tinyJpeg, { contentType: 'image/jpeg', upsert: true });
+    if (uploadA.error) {
+      throw new Error(`Storage upload to receipts failed: ${uploadA.error.message}`);
+    }
+    const signedA = await supabaseA.storage.from('receipts').createSignedUrl(receiptPathA, 60);
+    if (signedA.error || !signedA.data?.signedUrl) {
+      throw new Error(`Storage createSignedUrl failed: ${signedA.error?.message ?? 'empty signedUrl'}`);
+    }
+    const fetchSignedA = await fetch(signedA.data.signedUrl);
+    assert.equal(fetchSignedA.status, 200, `Owner signedUrl fetch expected 200, got ${fetchSignedA.status}`);
+    console.log(`[verify] Live Storage bucket 'receipts' owner upload + signed URL verified (${receiptPathA})`);
+
     // 4e. Sequential 2-account isolation & 0-FK sync on the SAME SQLite DB (User A -> signOut without clear -> signIn User B)
     userBEmail = `verify.sync.b.${ts}.${Math.floor(Math.random() * 10000)}@gmail.com`;
     const regDbB = await openMigratedMemoryDb();
@@ -721,6 +742,16 @@ async function main(): Promise<void> {
     assert.equal(remoteUserBTx.data.wallet_id, walletB2Id);
     assert.equal(remoteLeakCheck.error, null);
     assert.equal(remoteLeakCheck.data?.length ?? 0, 0, 'User B must see 0 remote rows from User A');
+
+    // Verify User B is blocked by RLS from reading or writing inside User A's `receipts` folder
+    const crossRead = await supabaseA.storage.from('receipts').createSignedUrl(receiptPathA, 60);
+    assert.notEqual(crossRead.error, null, 'User B must be blocked by RLS from reading User A receipt');
+    const crossWrite = await supabaseA.storage
+      .from('receipts')
+      .upload(`${sessionA.userId}/blocked.jpg`, tinyJpeg, { contentType: 'image/jpeg', upsert: true });
+    assert.notEqual(crossWrite.error, null, 'User B must be blocked by RLS from uploading into User A folder');
+    console.log(`[verify] Live Storage bucket 'receipts' cross-account RLS isolation verified (User B blocked)`);
+
     console.log(`[verify] Sequential 2-account isolation & 0-FK sync verified (userA=${sessionA.userId}, userB=${userBId})`);
 
     // 5. Clean up remote rows and verify empty across ALL 11 tables for BOTH User B and User A + clean local signOut wipe
