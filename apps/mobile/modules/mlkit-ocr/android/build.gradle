@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'vn.edu.doan.chitieu.mlkitocr'
+version = '1.0.0'
+
+android {
+  namespace "vn.edu.doan.chitieu.mlkitocr"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  // Google ML Kit Text Recognition v2 (bundled Latin/Vietnamese - chạy 100% offline không cần tải từ Play Services)
+  implementation 'com.google.mlkit:text-recognition:16.0.1'
+}

@@ -14,7 +14,14 @@
     "plugins": [
       "expo-sqlite",
       "expo-router",
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Ứng dụng cần quyền truy cập thư viện ảnh để quét hóa đơn và ảnh chuyển khoản.",
+          "cameraPermission": "Ứng dụng cần quyền máy ảnh để chụp hóa đơn chi tiêu."
+        }
+      ]
     ],
     "newArchEnabled": true
   }
