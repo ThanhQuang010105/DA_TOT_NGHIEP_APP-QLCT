@@ -92,3 +92,44 @@ export function canSubmitTransactionDraft(
   if (validateIsoDateForEntry(d.occurredOn, today) !== null) return false;
   return true;
 }
+
+export interface ExpenseBalanceCheck {
+  insufficient: boolean;
+  available: number;
+  shortfall: number;
+}
+
+/**
+ * Kiểm tra giao dịch chi trên biểu mẫu có vượt quá số dư khả dụng của ví đang chọn hay không.
+ * Khi sửa cùng một ví chi, cộng hoàn lại số tiền cũ trước khi đối chiếu với số tiền mới.
+ */
+export function checkExpenseBalanceForForm(input: {
+  kind: 'expense' | 'income';
+  amount: number | null;
+  walletId: string | null;
+  walletBalance: number | null;
+  editing: boolean;
+  initialKind?: 'expense' | 'income';
+  initialWalletId?: string | null;
+  initialAmount?: number | null;
+}): ExpenseBalanceCheck {
+  if (input.kind !== 'expense' || !input.walletId || input.walletBalance === null) {
+    return { insufficient: false, available: input.walletBalance ?? 0, shortfall: 0 };
+  }
+  const refundOriginal =
+    input.editing &&
+    input.initialKind === 'expense' &&
+    input.initialWalletId === input.walletId &&
+    typeof input.initialAmount === 'number' &&
+    input.initialAmount > 0
+      ? input.initialAmount
+      : 0;
+  const available = input.walletBalance + refundOriginal;
+  if (input.amount === null || input.amount <= 0) {
+    return { insufficient: false, available, shortfall: 0 };
+  }
+  if (input.amount > available) {
+    return { insufficient: true, available, shortfall: input.amount - available };
+  }
+  return { insufficient: false, available, shortfall: 0 };
+}
