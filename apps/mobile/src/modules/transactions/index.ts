@@ -76,6 +76,7 @@ export { createTransferService } from './logic/transferService';
 export { createBalanceService } from './logic/balanceService';
 export { validateTransferDraft } from './logic/validateTransfer';
 export type {
+  CategoryStats,
   CategoryTotal,
   DayTotals,
   KindTotals,

@@ -239,3 +239,81 @@ test('INTEG-F05-01: số liệu báo cáo Tuần/Tháng/Năm khớp từng đồ
     }
   }
 });
+
+test('INTEG-F08-01: phân tích văn bản tạo thẻ nháp -> xác nhận lưu source="chat" cập nhật ví, ngân sách & báo cáo', async () => {
+  const db = await openMigratedMemoryDb();
+  let seq = 0;
+  const ids: IdGenerator = { next: () => `f08_${++seq}` };
+  const notices: BudgetNotice[] = [];
+  const app = composeApp({
+    db,
+    clock: fixedClock,
+    ids,
+    budgetNotifier: { notifyBudget: async (n) => void notices.push(n) },
+    textParser: {
+      async parseText() {
+        return {
+          ok: true,
+          value: {
+            status: 'extracted',
+            assistantMessage: 'Tìm thấy 1 giao dịch.',
+            items: [
+              {
+                kind: 'expense',
+                amountVnd: 850_000,
+                occurredOn: '2026-11-26',
+                note: 'Ăn tối liên hoan',
+                categoryId: 'cat_food',
+                walletId: 'w_cash',
+                confidence: 0.95,
+              },
+            ],
+          },
+        };
+      },
+    },
+  });
+
+  valOf(await app.wallets.create({ id: 'w_cash', name: 'Tiền mặt', type: 'cash', initialBalance: 1_000_000, color: '#2E7D32' }));
+  valOf(await app.budgets.create({ id: 'b_food', categoryId: 'cat_food', period: 'month', limitAmount: 1_000_000 }));
+  const cats = await app.categories.list('expense');
+  const outcome = valOf(
+    await app.textCapture.analyzeMessage({
+      text: 'tối nay ăn tối liên hoan 850k',
+      wallets: [{ id: 'w_cash', name: 'Tiền mặt', type: 'cash' }],
+      defaultWalletId: 'w_cash',
+      categories: cats.map((c) => ({ id: c.id, code: c.code, name: c.name, kind: c.kind })),
+      clarificationSession: null,
+      existingCandidates: [],
+      pendingSessionDrafts: [],
+      categoryStatsById: {},
+    }),
+  );
+
+  assert.equal(outcome.kind, 'drafts');
+  if (outcome.kind !== 'drafts') return;
+  const draft = outcome.drafts[0];
+  // Chưa xác nhận -> số dư ví và báo cáo không đổi (Q1)
+  assert.equal((await balances(app)).w_cash, 1_000_000);
+  assert.equal(valOf(await app.reports.getReport({ period: 'month', anchor: D('2026-11-26') })).totals.expense, 0);
+
+  // Người dùng xác nhận -> lưu source='chat'
+  const saved = valOf(
+    await app.transactions.create({
+      id: draft.transactionId,
+      kind: draft.kind,
+      amount: draft.amount,
+      categoryId: draft.categoryId,
+      walletId: draft.walletId,
+      occurredOn: draft.occurredOn,
+      note: draft.note,
+      tagNames: [],
+      source: 'chat',
+    }),
+  );
+  assert.equal(saved.source, 'chat');
+  assert.equal((await balances(app)).w_cash, 150_000);
+  assert.equal(valOf(await app.reports.getReport({ period: 'month', anchor: D('2026-11-26') })).totals.expense, 850_000);
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].level, 'warn');
+});

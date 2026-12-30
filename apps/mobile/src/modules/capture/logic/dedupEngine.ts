@@ -25,7 +25,7 @@ export interface DedupIncoming {
   occurredOn: IsoDate;
   note: string | null;
   categoryId: Id | null;
-  source: 'ocr' | 'notification';
+  source: 'ocr' | 'notification' | 'chat';
   createdAt?: IsoTimestamp;
   bankRefCode?: string | null;
 }
@@ -150,6 +150,25 @@ export function findBestDuplicateMatch(
     if (!best || m.score > best.score) best = m;
   }
   return best;
+}
+
+/**
+ * So khớp Trùng lặp Mức 1 cho luồng nhập văn bản (F08 / AS-07):
+ * cùng số tiền chính xác, cùng chiều thu/chi, chênh lệch ngày <= 1 ngày.
+ * Ưu tiên trả về bản trùng đúng ngày (dayDiff === 0) trước bản lệch 1 ngày.
+ */
+export function findLevel1TextDuplicate<T extends { kind: 'expense' | 'income'; amount: Vnd; occurredOn: IsoDate }>(
+  candidates: readonly T[],
+  incoming: { kind: 'expense' | 'income'; amount: Vnd; occurredOn: IsoDate },
+): T | null {
+  let oneDayMatch: T | null = null;
+  for (const c of candidates) {
+    if (c.kind !== incoming.kind || c.amount !== incoming.amount) continue;
+    const diff = Math.abs(daysBetween(c.occurredOn, incoming.occurredOn));
+    if (diff === 0) return c;
+    if (diff === 1 && !oneDayMatch) oneDayMatch = c;
+  }
+  return oneDayMatch;
 }
 
 function clampNote(s: string | null): string | null {
