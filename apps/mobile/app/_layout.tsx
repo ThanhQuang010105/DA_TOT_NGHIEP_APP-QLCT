@@ -176,6 +176,7 @@ function StartupGate({ services }: { services: AppServices }) {
 
     const unsubSync = services.sync.subscribe((st) => {
       services.network.notifySyncState(st.state);
+      services.connectivity.reportSyncState(st.state);
     });
 
     const ensureOnboardedSettings = async () => {

@@ -166,3 +166,17 @@ test('TC-SQL-05: xóa ví có giao dịch khi foreign_keys = ON bị ràng buộ
   await db.runAsync("INSERT INTO wallets (id, name, name_key, type, sort_order, created_at, updated_at) VALUES ('w_tmp', 'Tạm', 'tạm', 'cash', 9, ?, ?)", [ts('01T00:00:00'), ts('01T00:00:00')]);
   await db.runAsync("DELETE FROM wallets WHERE id = 'w_tmp'");
 });
+
+test('F08-SQL-01: lưu source = "chat" giữ dirty = 1 và getCategoryStats bỏ qua xóa mềm & chuyển ví', async () => {
+  const { db, repo } = await setup();
+  await repo.create(makeTx({ id: 't_chat_1', source: 'chat', amount: 40_000 as Vnd, categoryId: 'cat_food' }), []);
+  await repo.create(makeTx({ id: 't_chat_2', source: 'chat', amount: 60_000 as Vnd, categoryId: 'cat_food' }), []);
+  await repo.create(makeTx({ id: 't_chat_3', source: 'manual', amount: 50_000 as Vnd, categoryId: 'cat_food' }), []);
+  await repo.create(makeTx({ id: 't_del', source: 'chat', amount: 900_000 as Vnd, categoryId: 'cat_food', deletedAt: ts('26T05:00:00') }), []);
+  const saved = await db.getFirstAsync<{ source: string; dirty: number }>('SELECT source, dirty FROM transactions WHERE id = ?', ['t_chat_1']);
+  assert.deepEqual({ source: saved?.source, dirty: saved?.dirty }, { source: 'chat', dirty: 1 });
+  const stats = await repo.getCategoryStats('cat_food');
+  assert.deepEqual(stats, { categoryId: 'cat_food', count: 3, totalAmount: 150_000, avgAmount: 50_000 });
+  const emptyStats = await repo.getCategoryStats('cat_transport');
+  assert.deepEqual(emptyStats, { categoryId: 'cat_transport', count: 0, totalAmount: 0, avgAmount: 0 });
+});

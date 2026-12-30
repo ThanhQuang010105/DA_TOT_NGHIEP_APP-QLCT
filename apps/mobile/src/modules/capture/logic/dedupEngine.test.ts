@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { vnd, type IsoDate, type IsoTimestamp } from '@/core/types';
 import {
   findBestDuplicateMatch,
+  findLevel1TextDuplicate,
   planDuplicateMerge,
   scoreDuplicateCandidate,
   type DedupCandidate,
@@ -92,4 +93,19 @@ test('CAPTURE-DEDUP-06: planDuplicateMerge ưu tiên ngày/tiền từ Thông b�
   assert.equal(plan.categoryId, 'cat_food'); // nâng cấp từ 'cat_other' sang 'cat_food'
   assert.equal(plan.note, 'Highlands Coffee · Phin Sữa Đá (FT263640999)');
   assert.equal(plan.keepReceiptFromIncoming, true);
+});
+
+test('F08-DEDUP-01: findLevel1TextDuplicate bắt trùng cùng số tiền, cùng loại, lệch <= 1 ngày (ưu tiên đúng ngày)', () => {
+  const c1 = makeCandidate({ id: 'd_prev', occurredOn: '2026-12-29' as IsoDate, amount: vnd(45_000), kind: 'expense' });
+  const c2 = makeCandidate({ id: 'd_same', occurredOn: '2026-12-30' as IsoDate, amount: vnd(45_000), kind: 'expense' });
+  const hit = findLevel1TextDuplicate([c1, c2], { kind: 'expense', amount: vnd(45_000), occurredOn: '2026-12-30' as IsoDate });
+  assert.equal(hit?.id, 'd_same');
+  assert.equal(
+    findLevel1TextDuplicate([c1], { kind: 'income', amount: vnd(45_000), occurredOn: '2026-12-30' as IsoDate }),
+    null,
+  );
+  assert.equal(
+    findLevel1TextDuplicate([c1], { kind: 'expense', amount: vnd(45_000), occurredOn: '2026-12-31' as IsoDate }),
+    null,
+  );
 });

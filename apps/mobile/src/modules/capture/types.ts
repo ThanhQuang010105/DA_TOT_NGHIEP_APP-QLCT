@@ -1,4 +1,4 @@
-import type { CategoryKind, Clock, Id, IsoDate, Result, Vnd } from '@/core/types';
+import type { CategoryKind, Clock, Id, IdGenerator, IsoDate, Result, Vnd, WalletType } from '@/core/types';
 
 /** Nguồn thu nhận giao dịch tự động cho cả luồng Ảnh (Vinh) và Thông báo (Ý). */
 export type CaptureSource = 'receipt_image' | 'screenshot_image' | 'bank_notification' | 'simulated_notification';
@@ -142,4 +142,196 @@ export interface CaptureService {
     /** Tự động leo thang sang tầng `deep` nếu tầng `fast` phát hiện dấu hiệu hóa đơn khó. */
     autoEscalate?: boolean;
   }): Promise<Result<ReceiptDraft>>;
+}
+
+// --- F08: Nhập giao dịch bằng văn bản (M2 chat & M3 dán SMS/email ngân hàng) ---
+
+export const TEXT_ENTRY_MAX_LENGTH = 1_000;
+export const MAX_CLARIFICATION_TURNS = 3;
+
+export interface TextWalletOption {
+  id: Id;
+  name: string;
+  type: WalletType;
+}
+
+export interface ClarificationTurn {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+export interface ClarificationSession {
+  turns: ClarificationTurn[];
+  followUpCount: number;
+}
+
+export interface RedactionSummary {
+  masked: string;
+  hadRedactions: boolean;
+  maskedAccounts: number;
+  strippedBalances: number;
+  strippedPhones: number;
+}
+
+export type TextParseStatus = 'extracted' | 'needs_clarification' | 'not_transaction';
+
+export interface RawTextTransactionItem {
+  kind?: string | null;
+  amountVnd?: number | string | null;
+  occurredOn?: string | null;
+  note?: string | null;
+  categoryId?: string | null;
+  walletId?: string | null;
+  suspectedTransfer?: boolean | null;
+  transferToWalletId?: string | null;
+  bankRefCode?: string | null;
+  confidence?: number | null;
+  fieldConfidence?: {
+    amount?: number | null;
+    occurredOn?: number | null;
+    categoryId?: number | null;
+    walletId?: number | null;
+    note?: number | null;
+  } | null;
+}
+
+export interface RawTextParseResponse {
+  status?: TextParseStatus | null;
+  assistantMessage?: string | null;
+  clarificationQuestion?: string | null;
+  items?: RawTextTransactionItem[] | null;
+}
+
+export interface TextParseRequest {
+  maskedText: string;
+  clarificationTurns: ClarificationTurn[];
+  wallets: TextWalletOption[];
+  categories: CaptureCategoryOption[];
+  today: IsoDate;
+}
+
+/** Cổng hạ tầng phân tích văn bản bằng AI (cài đặt tại `src/infra/textTransactionParser.ts`). */
+export interface TextParserEngine {
+  parseText(req: TextParseRequest): Promise<Result<RawTextParseResponse>>;
+}
+
+export interface CategoryAverageStats {
+  categoryId: Id;
+  count: number;
+  totalAmount: Vnd;
+  avgAmount: Vnd;
+}
+
+export interface TransferSuggestion {
+  canTransfer: boolean;
+  suggestedFromWalletId: Id | null;
+  suggestedToWalletId: Id | null;
+}
+
+export interface UnusualAmountWarning {
+  count: number;
+  avgAmount: Vnd;
+  ratio: number;
+}
+
+export interface DuplicateWarningInfo {
+  existingId: Id;
+  amount: Vnd;
+  occurredOn: IsoDate;
+  note: string | null;
+  isSessionDraft: boolean;
+}
+
+export type TextDraftStatus = 'pending' | 'saved' | 'discarded';
+
+export interface TextDraftItem {
+  draftId: Id;
+  transactionId: Id;
+  kind: 'expense' | 'income';
+  amount: Vnd;
+  occurredOn: IsoDate;
+  dateDefaultedToToday: boolean;
+  dateClampedFromFuture: boolean;
+  note: string | null;
+  categoryId: Id;
+  walletId: Id;
+  bankRefCode: string | null;
+  confidence: number;
+  lowConfidence: boolean;
+  usedFallback: boolean;
+  duplicateWarning: DuplicateWarningInfo | null;
+  transferSuggestion: TransferSuggestion | null;
+  unusualAmount: UnusualAmountWarning | null;
+  status: TextDraftStatus;
+}
+
+export interface TextExistingCandidate {
+  id: Id;
+  kind: 'expense' | 'income';
+  amount: Vnd;
+  occurredOn: IsoDate;
+  note: string | null;
+}
+
+export interface TextAnalyzeInput {
+  text: string;
+  wallets: readonly TextWalletOption[];
+  defaultWalletId: Id | null;
+  categories: readonly CaptureCategoryOption[];
+  clarificationSession: ClarificationSession | null;
+  existingCandidates: readonly TextExistingCandidate[];
+  pendingSessionDrafts: readonly TextDraftItem[];
+  categoryStatsById: Readonly<Record<Id, CategoryAverageStats>>;
+}
+
+export type TextAnalyzeOutcome =
+  | {
+      kind: 'drafts';
+      assistantMessage: string;
+      drafts: TextDraftItem[];
+      usedFallback: boolean;
+      fallbackErrorCode: string | null;
+      redactionCount: number;
+      nextClarificationSession: null;
+    }
+  | {
+      kind: 'clarification';
+      assistantMessage: string;
+      redactionCount: number;
+      nextClarificationSession: ClarificationSession;
+    }
+  | {
+      kind: 'clarification_limit_reached';
+      assistantMessage: string;
+      redactionCount: number;
+      nextClarificationSession: null;
+    }
+  | {
+      kind: 'not_transaction';
+      assistantMessage: string;
+      redactionCount: number;
+      nextClarificationSession: null;
+    }
+  | {
+      kind: 'fallback_empty';
+      assistantMessage: string;
+      errorCode: string;
+      redactionCount: number;
+      nextClarificationSession: null;
+    }
+  | {
+      kind: 'quota_exceeded';
+      assistantMessage: string;
+      redactionCount: number;
+      nextClarificationSession: ClarificationSession | null;
+    };
+
+export interface TextCaptureServiceDeps {
+  parser: TextParserEngine;
+  clock: Clock;
+  ids: IdGenerator;
+}
+
+export interface TextCaptureService {
+  analyzeMessage(input: TextAnalyzeInput): Promise<Result<TextAnalyzeOutcome>>;
 }

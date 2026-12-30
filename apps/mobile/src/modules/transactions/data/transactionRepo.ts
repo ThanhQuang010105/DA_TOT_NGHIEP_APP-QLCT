@@ -215,6 +215,22 @@ export function createTransactionRepo(db: SqlDb): TransactionRepo {
       return rows.map((r) => ({ date: r.date as IsoDate, income: r.income as Vnd, expense: r.expense as Vnd }));
     },
 
+    async getCategoryStats(categoryId) {
+      const r = await db.getFirstAsync<{ n: number; total: number }>(
+        "SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS total FROM transactions " +
+          "WHERE category_id = ? AND deleted_at IS NULL AND kind IN ('expense', 'income')",
+        [categoryId],
+      );
+      const count = r?.n ?? 0;
+      const total = r?.total ?? 0;
+      return {
+        categoryId,
+        count,
+        totalAmount: total as Vnd,
+        avgAmount: (count > 0 ? Math.round(total / count) : 0) as Vnd,
+      };
+    },
+
     async createRecurringBatch(rows) {
       const createdIds: string[] = [];
       let skipped = 0;

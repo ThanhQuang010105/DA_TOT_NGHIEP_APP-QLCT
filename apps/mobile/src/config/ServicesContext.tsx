@@ -5,7 +5,7 @@ import { ensurePermission } from '@/infra/notifications';
 import { createReceiptImagePicker } from '@/infra/receiptImage';
 import type { BudgetUi } from '@/modules/budgets/ui';
 import { findBestDuplicateMatch, planDuplicateMerge } from '@/modules/capture';
-import type { ReceiptCaptureUi } from '@/modules/capture/ui';
+import type { AiAssistantUi, ReceiptCaptureUi } from '@/modules/capture/ui';
 import type { GoalUi } from '@/modules/goals/ui';
 import type { RecurringUi } from '@/modules/recurring/ui';
 import type { ReportUi } from '@/modules/reports/ui';
@@ -154,6 +154,78 @@ export function useCaptureUi(): ReceiptCaptureUi {
     () => ({
       capture: s.capture,
       picker: createReceiptImagePicker(),
+    }),
+    [s],
+  );
+}
+
+export function useTextAssistantUi(): AiAssistantUi {
+  const s = useServices();
+  return useMemo(
+    () => ({
+      textCapture: s.textCapture,
+      connectivity: s.connectivity,
+      async loadContext() {
+        const [wallets, defaultWalletId, expCats, incCats, balSummary] = await Promise.all([
+          s.wallets.listActiveWallets(),
+          s.wallets.getDefaultWalletId(),
+          s.categories.list('expense'),
+          s.categories.list('income'),
+          s.balances.getWalletBalances(),
+        ]);
+        const balances: Record<string, number> = {};
+        for (const item of balSummary.items) balances[item.walletId] = item.balance;
+        return {
+          wallets,
+          defaultWalletId,
+          categories: [...expCats, ...incCats],
+          balances,
+        };
+      },
+      async loadExistingCandidates(anchor) {
+        const from = addDays(anchor, -7);
+        const to = addDays(anchor, 1);
+        const page = await s.transactions.list({ from, to }, null, 100);
+        if (!page.ok) return [];
+        return page.value.items
+          .filter((item) => item.transaction.kind === 'expense' || item.transaction.kind === 'income')
+          .map((item) => ({
+            id: item.transaction.id,
+            kind: item.transaction.kind as 'expense' | 'income',
+            amount: item.transaction.amount,
+            occurredOn: item.transaction.occurredOn,
+            note: item.transaction.note,
+          }));
+      },
+      async loadCategoryStats(categoryIds) {
+        const entries = await Promise.all(
+          categoryIds.map(async (id) => [id, await s.transactionsApi.getCategoryStats(id)] as const),
+        );
+        return Object.fromEntries(entries);
+      },
+      saveTransaction: (input) =>
+        s.transactions.create({
+          id: input.id,
+          kind: input.kind,
+          amount: input.amount,
+          categoryId: input.categoryId,
+          walletId: input.walletId,
+          occurredOn: input.occurredOn,
+          note: input.note,
+          tagNames: [],
+          source: 'chat',
+        }),
+      saveTransfer: (input) =>
+        s.transfers.create({
+          id: input.id,
+          fromWalletId: input.fromWalletId,
+          toWalletId: input.toWalletId,
+          amount: input.amount,
+          occurredOn: input.occurredOn,
+          note: input.note,
+        }),
+      today: () => s.clock.today(),
+      newId: () => s.ids.next(),
     }),
     [s],
   );

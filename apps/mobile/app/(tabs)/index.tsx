@@ -3,6 +3,7 @@ import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useServices } from '@/config/ServicesContext';
 import { formatDate, formatDayMonth, monthLabel } from '@/core/date';
+import { t } from '@/core/i18n/vi';
 import { formatVnd } from '@/core/money';
 import { useLoad } from '@/shared/hooks';
 import { Icon, type IconName } from '@/shared/Icon';
@@ -45,7 +46,7 @@ export default function HomeScreen() {
           </View>
         }
       />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: space.md, paddingTop: 4, paddingBottom: 104, gap: 20 }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: space.md, paddingTop: 4, paddingBottom: 168, gap: 20 }}>
         <BalanceBlock />
         <QuickActionsRow />
         <MonthBlock />
@@ -53,6 +54,15 @@ export default function HomeScreen() {
         <BillBlock />
         <RecentBlock />
       </ScrollView>
+      <Pressable
+        testID="fab-ai-assistant"
+        accessibilityRole="button"
+        accessibilityLabel={t('nav.fab.aiAssistant')}
+        onPress={() => router.push('/assistant' as never)}
+        style={({ pressed }) => [styles.aiFab, pressed && styles.aiFabPressed]}
+      >
+        <Icon name="auto-awesome" size={26} color={colors.primaryStrong} />
+      </Pressable>
       <Fab onPress={() => router.push('/transactions/new')} />
     </View>
   );
@@ -593,4 +603,26 @@ const styles = StyleSheet.create({
   txRow: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 11 },
   rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.surfaceContainerHighest },
   amount: { fontSize: 14, fontWeight: '700', ...tabular },
+  aiFab: {
+    position: 'absolute',
+    right: 16,
+    bottom: 86,
+    width: 56,
+    height: 56,
+    borderRadius: 18,
+    backgroundColor: colors.surface,
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: colors.primaryStrong,
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+  aiFabPressed: {
+    opacity: 0.9,
+    transform: [{ scale: 0.96 }],
+  },
 });
