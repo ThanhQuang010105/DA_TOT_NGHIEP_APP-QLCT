@@ -3,8 +3,9 @@
  * Thông báo là phần phụ: mọi lỗi ở đây được bắt và chỉ ghi nhật ký, không làm hỏng việc ghi dữ liệu (REQ-NTF-03).
  * Không test được bằng Node; kiểm thủ công theo TC-NTF (11 §8.2).
  */
+import { isRunningInExpoGo } from 'expo';
 import * as Notifications from 'expo-notifications';
-import { AppState, Platform } from 'react-native';
+import { AppState, LogBox, Platform } from 'react-native';
 import { formatBudgetNotice } from '@/core/budget';
 import type { BudgetPeriod, SettingsStore } from '@/core/types';
 
@@ -53,6 +54,24 @@ export interface ForegroundBudgetNotice {
 
 const foregroundBudgetListeners = new Set<(n: ForegroundBudgetNotice) => void>();
 
+function runningInExpoGo(): boolean {
+  try {
+    return isRunningInExpoGo();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Kiểm tra môi trường có hỗ trợ tạo kênh thông báo Android hay không.
+ * Expo Go SDK 58 trên Android gặp lỗi native NullPointerException ở
+ * `ExpoNotificationChannelManager.setNotificationChannelAsync` (expo/expo#53907);
+ * bản Development Build / APK dựng riêng vẫn tạo kênh bình thường.
+ */
+function supportsAndroidChannels(): boolean {
+  return Platform.OS === 'android' && !runningInExpoGo();
+}
+
 /** Đăng ký nhận cảnh báo ngân sách khi app đang mở ở foreground. Trả về hàm hủy đăng ký. */
 export function listenForForegroundBudgetAlerts(onNotice: (n: ForegroundBudgetNotice) => void): () => void {
   foregroundBudgetListeners.add(onNotice);
@@ -64,13 +83,26 @@ export function listenForForegroundBudgetAlerts(onNotice: (n: ForegroundBudgetNo
 /** Tạo kênh Android khi khởi động (tạo lại nhiều lần không sao, REQ-NTF-35). */
 export async function setupNotifications(): Promise<void> {
   try {
+    if (runningInExpoGo() && typeof LogBox?.ignoreLogs === 'function') {
+      // Ứng dụng chỉ dùng thông báo cục bộ, ẩn hộp cảnh báo Remote Push mặc định của Expo Go.
+      LogBox.ignoreLogs([
+        '[expo-notifications] Push notifications (remote notifications) are unavailable in Expo Go',
+        '`expo-notifications` functionality is not fully supported in Expo Go:',
+      ]);
+    }
     Notifications.setNotificationHandler({
       // Đang ở foreground thì không hiện thông báo hệ thống (REQ-NTF-11): người dùng đã thấy trên màn hình
       handleNotification: async () => ({ shouldShowBanner: false, shouldShowList: false, shouldPlaySound: false, shouldSetBadge: false }),
     });
-    if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync(CHANNEL_BUDGET, { name: 'Cảnh báo ngân sách', importance: Notifications.AndroidImportance.HIGH });
-      await Notifications.setNotificationChannelAsync(CHANNEL_BILL, { name: 'Nhắc hóa đơn', importance: Notifications.AndroidImportance.HIGH });
+    if (supportsAndroidChannels()) {
+      await Notifications.setNotificationChannelAsync(CHANNEL_BUDGET, {
+        name: 'Cảnh báo ngân sách',
+        importance: Notifications.AndroidImportance.HIGH,
+      });
+      await Notifications.setNotificationChannelAsync(CHANNEL_BILL, {
+        name: 'Nhắc hóa đơn',
+        importance: Notifications.AndroidImportance.HIGH,
+      });
     }
   } catch (e) {
     console.warn('setupNotifications lỗi:', e);
@@ -143,7 +175,7 @@ export function createBudgetNotifier(settings: SettingsStore): BudgetNotifier {
             body,
             data: { type: 'budget', budgetId: n.budgetId },
           },
-          trigger: Platform.OS === 'android' ? { channelId: CHANNEL_BUDGET } : null,
+          trigger: supportsAndroidChannels() ? { channelId: CHANNEL_BUDGET } : null,
         });
       } catch (e) {
         console.warn('Gửi thông báo ngân sách lỗi:', e);
@@ -177,7 +209,9 @@ export function createReminderScheduler(): ReminderScheduler {
             await Notifications.scheduleNotificationAsync({
               identifier: p.key,
               content: { title: p.title, body: p.body, data: { type: 'bill', ruleId, dueOn } },
-              trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when, channelId: CHANNEL_BILL },
+              trigger: supportsAndroidChannels()
+                ? { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when, channelId: CHANNEL_BILL }
+                : { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when },
             });
           } catch (e) {
             console.warn(`Không lên lịch được ${p.key}:`, e); // REQ-NTF-23: ghi nhật ký, đi tiếp

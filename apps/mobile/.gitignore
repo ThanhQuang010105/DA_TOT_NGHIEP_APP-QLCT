@@ -6,3 +6,5 @@ web-build/
 .env
 .env.*
 !.env.example
+benchmarks/receipts/images/
+benchmarks/receipts/last-run.json

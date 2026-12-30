@@ -129,6 +129,7 @@ function StartupGate({ services }: { services: AppServices }) {
       try {
         const res = await services.sync.syncNow();
         if (!alive) return;
+        void services.receiptStorage.uploadPending();
         if (res.ok && res.pulled > 0) {
           notifyFromPull();
         }

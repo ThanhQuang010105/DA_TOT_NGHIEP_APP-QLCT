@@ -7,6 +7,7 @@ import type { Clock, Id, IdGenerator, Result, SettingsStore } from '@/core/types
 import { createNoopAuthService, type AuthService, type AuthSession, type SignOutOptions } from '@/infra/auth';
 import { createNoopNetworkMonitor, type NetworkMonitor } from '@/infra/networkMonitor';
 import { createNoopRealtimeSync, type RealtimeSyncController } from '@/infra/realtimeSync';
+import { createNoopReceiptStorage, type ReceiptStorageService } from '@/infra/receiptStorage';
 import { createSettingsStore } from '@/infra/settings';
 import type { SqlDb } from '@/infra/sqlDb';
 import { createNoopSyncService, type SyncResult, type SyncService, type SyncState, type SyncStatus } from '@/infra/sync';
@@ -17,6 +18,14 @@ import {
   type BudgetNotifier,
   type BudgetService,
 } from '@/modules/budgets';
+import {
+  createCaptureService,
+  noopOfflineTextRecognizer,
+  noopReceiptOcrEngine,
+  type CaptureService,
+  type OfflineTextRecognizerPort,
+  type ReceiptOcrEngine,
+} from '@/modules/capture';
 import { createGoalRepo, createGoalService, type GoalService } from '@/modules/goals';
 import {
   createRecurringRepo,
@@ -46,7 +55,7 @@ import {
 } from '@/modules/transactions';
 import { createWalletRepo, createWalletService, type Wallet, type WalletService } from '@/modules/wallets';
 
-export type { AuthService, AuthSession, NetworkMonitor, RealtimeSyncController, SignOutOptions, SyncResult, SyncService, SyncState, SyncStatus };
+export type { AuthService, AuthSession, NetworkMonitor, RealtimeSyncController, ReceiptStorageService, SignOutOptions, SyncResult, SyncService, SyncState, SyncStatus };
 
 export interface CompositionDeps {
   db: SqlDb;
@@ -55,6 +64,9 @@ export interface CompositionDeps {
   /** Bản "không làm gì" cho đến khi `infra` có thông báo thật (T72). */
   budgetNotifier?: BudgetNotifier;
   reminderScheduler?: ReminderScheduler;
+  receiptOcr?: ReceiptOcrEngine;
+  offlineRecognizer?: OfflineTextRecognizerPort;
+  receiptStorage?: ReceiptStorageService;
   auth?: AuthService;
   sync?: SyncService;
   realtime?: RealtimeSyncController;
@@ -86,6 +98,8 @@ export interface AppServices {
   reports: ReportService;
   recurring: RecurringService;
   goals: GoalService;
+  capture: CaptureService;
+  receiptStorage: ReceiptStorageService;
   auth: AuthService;
   sync: SyncService;
   realtime: RealtimeSyncController;
@@ -104,6 +118,7 @@ export function composeApp(deps: CompositionDeps): AppServices {
   const sync = deps.sync ?? createNoopSyncService();
   const realtime = deps.realtime ?? createNoopRealtimeSync();
   const network = deps.network ?? createNoopNetworkMonitor();
+  const receiptStorage = deps.receiptStorage ?? createNoopReceiptStorage();
 
   // 1. wallets (đáy của đồ thị phụ thuộc)
   const walletRepo = createWalletRepo(db);
@@ -174,6 +189,11 @@ export function composeApp(deps: CompositionDeps): AppServices {
     clock,
   });
   const goals = createGoalService({ repo: createGoalRepo(db), clock });
+  const capture = createCaptureService({
+    ocr: deps.receiptOcr ?? noopReceiptOcrEngine,
+    offlineRecognizer: deps.offlineRecognizer ?? noopOfflineTextRecognizer,
+    clock,
+  });
 
   const onboarding: OnboardingService = {
     async isOnboarded() {
@@ -221,6 +241,8 @@ export function composeApp(deps: CompositionDeps): AppServices {
     reports,
     recurring,
     goals,
+    capture,
+    receiptStorage,
     auth,
     sync,
     realtime,

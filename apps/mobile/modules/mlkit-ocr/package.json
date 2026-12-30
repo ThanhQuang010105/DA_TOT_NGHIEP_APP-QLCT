@@ -1,0 +1,7 @@
+{
+  "name": "mlkit-ocr",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local Expo Module bọc Google ML Kit Text Recognition v2 (bundled) cho nhánh OCR ngoại tuyến trên Android.",
+  "main": "index.ts"
+}

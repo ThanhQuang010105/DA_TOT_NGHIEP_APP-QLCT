@@ -61,8 +61,25 @@ export interface CreateTransactionInput {
   occurredOn: string; // chưa kiểm tra; ui gửi YYYY-MM-DD
   note: string | null;
   tagNames: string[]; // tên thẻ do người dùng gõ hoặc chọn; logic chuẩn hóa
+  /** Nguồn ghi nhận (mặc định 'manual'; cấm 'recurring' ở đây để giữ bất biến khóa ngoại). */
+  source?: 'manual' | 'ocr' | 'notification';
 }
-export type UpdateTransactionInput = Omit<CreateTransactionInput, 'id'>;
+export type UpdateTransactionInput = Omit<CreateTransactionInput, 'id' | 'source'>;
+
+/** Dữ liệu nháp từ màn hình quét ảnh đẩy vào TransactionForm để người dùng kiểm duyệt 1 chạm. */
+export interface TransactionImageDraft {
+  kind: 'expense' | 'income';
+  amount: number | null;
+  categoryId: Id | null;
+  occurredOn: IsoDate | null;
+  note: string | null;
+  source: 'ocr';
+  engineLabel: string;
+  imageUri?: string | null;
+  bankRefCode?: string | null;
+  lowConfidenceFields?: ('amount' | 'categoryId' | 'occurredOn' | 'note')[];
+  warningBanner?: string | null;
+}
 
 export interface FormDefaults {
   kind: 'expense' | 'income';
@@ -422,6 +439,37 @@ export interface TransactionsApiDeps {
 
 // --- Gói dịch vụ cấp cho `ui` của module (do `app/` ghép, vì ui không import config) ---
 
+export interface TransactionReceiptPort {
+  attachReceipt(transactionId: Id, sourceUri: string): Promise<{ localUri: string; storagePath: string | null; uploaded: boolean }>;
+  getReceiptImageUri(transactionId: Id, source?: TransactionSource): Promise<string | null>;
+}
+
+export interface DuplicateTransactionMatch {
+  existingId: Id;
+  existingAmount: Vnd;
+  existingOccurredOn: IsoDate;
+  existingNote: string | null;
+  existingCategoryId: Id | null;
+  existingWalletId: Id;
+  existingSource: TransactionSource;
+  score: number;
+  mergedNote: string | null;
+  mergedOccurredOn: IsoDate;
+  mergedCategoryId: Id | null;
+}
+
+export interface TransactionDuplicatePort {
+  findDuplicate(input: {
+    kind: 'expense' | 'income';
+    amount: Vnd;
+    occurredOn: IsoDate;
+    note: string | null;
+    categoryId: Id | null;
+    source: 'ocr' | 'notification';
+    bankRefCode?: string | null;
+  }): Promise<DuplicateTransactionMatch | null>;
+}
+
 export interface TransactionUi {
   transactions: TransactionService;
   categories: CategoryService;
@@ -429,6 +477,8 @@ export interface TransactionUi {
   transfers: TransferService;
   balances: BalanceService;
   wallets: WalletsApi & { getDefaultWalletId(): Promise<Id | null> };
+  receipts?: TransactionReceiptPort;
+  dedup?: TransactionDuplicatePort;
   newId: () => Id;
   today: () => IsoDate;
 }

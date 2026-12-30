@@ -1,0 +1,6 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": ["vn.edu.doan.chitieu.mlkitocr.MlKitOcrModule"]
+  }
+}

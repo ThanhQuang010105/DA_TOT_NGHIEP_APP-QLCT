@@ -5,8 +5,9 @@ import { MigrationError, getUserVersion, runMigrations, type Migration } from '.
 import { MIGRATIONS } from './migrations';
 
 const TABLES = [
-  'budget_alerts', 'budgets', 'categories', 'goal_contributions', 'goals', 'recurring_rules',
-  'settings', 'sync_state', 'sync_tombstones', 'tags', 'transaction_tags', 'transactions', 'wallets',
+  'budget_alerts', 'budgets', 'categories', 'goal_contributions', 'goals', 'receipt_images',
+  'recurring_rules', 'settings', 'sync_state', 'sync_tombstones', 'tags', 'transaction_tags',
+  'transactions', 'wallets',
 ];
 
 const SYNCED_TABLES = [
@@ -25,14 +26,14 @@ test('INFRA-MIG-01: danh sách MIGRATIONS đánh số liên tiếp từ 1 và m�
   });
 });
 
-test('INFRA-MIG-02: mở DB lần đầu tạo đủ bảng, 16 hạng mục mặc định, user_version = 2', async () => {
+test('INFRA-MIG-02: mở DB lần đầu tạo đủ bảng, 16 hạng mục mặc định, user_version = 3', async () => {
   const db = await openMigratedMemoryDb();
   const names = (
     await db.getAllAsync<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
   ).map((r) => r.name);
   for (const t of TABLES) assert.ok(names.includes(t), `thiếu bảng ${t}`);
   assert.equal((await db.getFirstAsync<{ n: number }>('SELECT count(*) AS n FROM categories'))!.n, 16);
-  assert.equal(await getUserVersion(db), 2);
+  assert.equal(await getUserVersion(db), 3);
   const fk = await db.getFirstAsync<{ foreign_keys: number }>('PRAGMA foreign_keys');
   assert.equal(fk!.foreign_keys, 1);
 });
@@ -48,7 +49,7 @@ test('TC-SQL-07: chạy migration hai lần liên tiếp, lần hai không lỗi
   const before = await snap();
   assert.equal(await runMigrations(db, MIGRATIONS), 0);
   assert.equal(await snap(), before);
-  assert.equal(await getUserVersion(db), 2);
+  assert.equal(await getUserVersion(db), 3);
 });
 
 test('INFRA-MIG-03: migration lỗi quay lui toàn bộ và ném MigrationError', async () => {
@@ -110,8 +111,8 @@ test('INFRA-MIG-07: 0002_auth_sync thêm cột đồng bộ và backfill updated
     "INSERT INTO goal_contributions (id, goal_id, kind, amount, contributed_on, created_at) VALUES ('gc1','g1','deposit',500000,'2026-01-06','2026-01-06T09:00:00.000Z')",
   );
 
-  assert.equal(await runMigrations(db, MIGRATIONS), 1);
-  assert.equal(await getUserVersion(db), 2);
+  assert.equal(await runMigrations(db, MIGRATIONS), 2);
+  assert.equal(await getUserVersion(db), 3);
 
   for (const t of SYNCED_TABLES) {
     const cols = (await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${t})`)).map((c) => c.name);
