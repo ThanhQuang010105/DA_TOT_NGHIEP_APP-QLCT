@@ -124,6 +124,29 @@ export function createWalletService({ repo, settings, clock }: WalletServiceDeps
       return ok(await reload(id));
     },
 
+    async canDelete(id) {
+      const w = await repo.findById(id);
+      if (!w) return false;
+      if (!w.archivedAt && (await repo.countActive()) <= 1) return false;
+      return !(await repo.isReferenced(id));
+    },
+
+    async remove(id) {
+      const w = await repo.findById(id);
+      if (!w) return fail('WALLET_NOT_FOUND');
+      if (!w.archivedAt && (await repo.countActive()) <= 1) return fail('WALLET_LAST_ACTIVE');
+      if (await repo.isReferenced(id)) return fail('WALLET_IN_USE');
+      try {
+        if (!(await repo.remove(id))) return fail('WALLET_NOT_FOUND');
+      } catch (e) {
+        if (e instanceof DomainError && e.code === 'WALLET_IN_USE') return fail('WALLET_IN_USE');
+        if (e instanceof DomainError && e.code === 'WALLET_LAST_ACTIVE') return fail('WALLET_LAST_ACTIVE');
+        throw e;
+      }
+      if ((await settings.get('default_wallet_id')) === id) await settings.set('default_wallet_id', '');
+      return ok(undefined);
+    },
+
     async restore(id) {
       const w = await repo.findById(id);
       if (!w) return fail('WALLET_NOT_FOUND');

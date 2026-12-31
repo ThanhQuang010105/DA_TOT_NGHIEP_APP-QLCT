@@ -82,6 +82,16 @@ export function validateTransactionDraft(
  * Kiểm tra nhanh điều kiện kích hoạt nút xác nhận giao dịch (kịch bản A1):
  * số tiền nguyên dương hợp lệ (`> 0đ`), đã chọn danh mục, nguồn tiền và ngày giao dịch hợp lệ.
  */
+/**
+ * Lời nhắc hiện ngay dưới ô ngày khi nút Lưu bị tắt vì ngày sai (không phải chờ bấm Lưu).
+ * Chỉ báo khi đã gõ đủ 10 ký tự để không nhắc lỗi khi người dùng còn đang gõ dở.
+ */
+export function liveDateMessage(value: string, today: IsoDate): string | undefined {
+  if (value.length < 10) return undefined;
+  const code = validateIsoDateForEntry(value, today);
+  return code ? t(`error.${code}` as ViKey) : undefined;
+}
+
 export function canSubmitTransactionDraft(
   d: Pick<CreateTransactionInput, 'amount' | 'categoryId' | 'walletId' | 'occurredOn'>,
   today: IsoDate,

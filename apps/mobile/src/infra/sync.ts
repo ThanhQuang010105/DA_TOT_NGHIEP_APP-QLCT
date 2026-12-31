@@ -36,6 +36,7 @@ export const TOMBSTONE_TABLES_REVERSE = [
   'budgets',
   'transaction_tags',
   'tags',
+  'wallets',
 ] as const;
 
 export type TombstoneTableName = (typeof TOMBSTONE_TABLES_REVERSE)[number];
@@ -853,6 +854,69 @@ export function createSyncService(deps: SyncServiceDeps): SyncService {
     return applied;
   }
 
+  async function isWalletReferencedLocally(walletId: string): Promise<boolean> {
+    const row = await db.getFirstAsync(
+      'SELECT 1 AS x FROM transactions WHERE wallet_id = ? UNION ALL SELECT 1 FROM recurring_rules WHERE wallet_id = ? LIMIT 1',
+      [walletId, walletId],
+    );
+    return !!row;
+  }
+
+  /** Đặt updated_at mới hơn mốc xóa để bản sống thắng tombstone (Last-Write-Wins). */
+  async function reviveLocalWallet(walletId: string, deletedAt: string): Promise<void> {
+    const afterDelete = new Date(Date.parse(deletedAt) + 1).toISOString();
+    await db.runAsync('UPDATE wallets SET updated_at = ?, dirty = 1 WHERE id = ?', [
+      maxTimestamp(afterDelete, clock.now()),
+      walletId,
+    ]);
+  }
+
+  /**
+   * Ví đã xóa trên máy này nhưng cloud có giao dịch / định kỳ dùng nó (thiết bị khác ghi): hủy lệnh xóa,
+   * tải ví về lại. Ngược lại, bỏ bản ví cũ vừa kéo để nó không gây xung đột trùng tên với ví tạo lại.
+   */
+  async function keepWalletsUsedRemotely(
+    userId: string,
+    fetchedByTable: Map<SyncTableName, Record<string, unknown>[]>,
+  ): Promise<void> {
+    const tombs = await db.getAllAsync<{ row_id: string; deleted_at: string }>(
+      "SELECT row_id, deleted_at FROM sync_tombstones WHERE table_name = 'wallets' AND (user_id = ? OR user_id IS NULL)",
+      [userId],
+    );
+    for (const tomb of tombs) {
+      const fetchOne = async (table: string, column: string) => {
+        let res: SupabaseQueryResult;
+        try {
+          res = await supabase
+            .from(table)
+            .select('*')
+            .eq('user_id', userId)
+            .eq(column, tomb.row_id)
+            .order('server_updated_at', { ascending: true })
+            .range(0, 0);
+        } catch (e) {
+          throw toStageError(e);
+        }
+        if (res.error) throw toStageError(res.error);
+        return res.data?.[0];
+      };
+      const used =
+        (await fetchOne('transactions', 'wallet_id')) ?? (await fetchOne('recurring_rules', 'wallet_id'));
+      const rest = (fetchedByTable.get('wallets') ?? []).filter(
+        (w) => w.id !== tomb.row_id || compareTimestamps(String(w.updated_at ?? ''), tomb.deleted_at) > 0,
+      );
+      if (used) {
+        const wallet = await fetchOne('wallets', 'id');
+        if (wallet) {
+          await db.runAsync("DELETE FROM sync_tombstones WHERE table_name = 'wallets' AND row_id = ?", [tomb.row_id]);
+          fetchedByTable.set('wallets', [...rest.filter((w) => w.id !== tomb.row_id), wallet]);
+          continue;
+        }
+      }
+      fetchedByTable.set('wallets', rest);
+    }
+  }
+
   async function applyPulledTombstones(
     remoteTombstones: Record<string, unknown>[],
     pulledRowUpdatedAt: Map<SyncTableName, Map<string, string>>,
@@ -877,6 +941,12 @@ export function createSyncService(deps: SyncServiceDeps): SyncService {
           // Nếu trong cùng lượt kéo đã có bản ghi sống mới hơn mốc xóa thì giữ bản ghi sống.
           const liveUpdatedAt = tableLiveMap?.get(rowId);
           if (liveUpdatedAt && compareTimestamps(liveUpdatedAt, deletedAt) > 0) {
+            continue;
+          }
+
+          // Ví đang được giao dịch / định kỳ trên máy này dùng thì KHÔNG xóa: giữ lại và đẩy ngược lên cloud.
+          if (table === 'wallets' && (await isWalletReferencedLocally(rowId))) {
+            await reviveLocalWallet(rowId, deletedAt);
             continue;
           }
 
@@ -1277,6 +1347,8 @@ export function createSyncService(deps: SyncServiceDeps): SyncService {
         } catch (e) {
           throw toStageError(e);
         }
+        // Thiết bị khác vừa ghi giao dịch vào ví này: giữ tombstone, lượt sau `keepWalletsUsedRemotely` hủy lệnh xóa.
+        if (table === 'wallets' && isForeignKeyViolationError(res.error)) continue;
         if (res.error) throw toStageError(res.error);
 
         let tombRes: { error: SupabaseQueryErrorLike | null };
@@ -1293,6 +1365,8 @@ export function createSyncService(deps: SyncServiceDeps): SyncService {
         } catch (e) {
           throw toStageError(e);
         }
+        // Supabase chưa chạy migration 0004 (CHECK chưa nhận 'wallets'): giữ tombstone để thử lại, không chặn đồng bộ.
+        if (table === 'wallets' && tombRes.error?.code === '23514') continue;
         if (tombRes.error) throw toStageError(tombRes.error);
 
         await db.runAsync(
@@ -1399,6 +1473,8 @@ export function createSyncService(deps: SyncServiceDeps): SyncService {
       if (!(await verifySessionOwner(userId))) {
         return { ok: false, reason: 'unauthenticated' };
       }
+
+      await keepWalletsUsedRemotely(userId, fetchedByTable);
 
       // 2. Áp dụng tombstones xóa cứng TRƯỚC khi upsert bảng sống (tránh đụng unique name_key/budget cũ chưa xóa).
       pulled += await applyPulledTombstones(remoteTombstones, pulledRowUpdatedAt);

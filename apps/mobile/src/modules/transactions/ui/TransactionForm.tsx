@@ -12,7 +12,7 @@ import { useLoad } from '@/shared/hooks';
 import { colors, sizes } from '@/shared/theme';
 import { Async, Banner, Button, Card, ConfirmDialog, DateField, EmptyState, MoneyInput, Screen, Segmented, TextField, useDiscardGuard, useSnackbar } from '@/shared/ui';
 import type { Category, DuplicateTransactionMatch, TransactionImageDraft, TransactionUi } from '../types';
-import { canSubmitTransactionDraft, checkExpenseBalanceForForm } from '../logic/validateDraft';
+import { canSubmitTransactionDraft, checkExpenseBalanceForForm, liveDateMessage } from '../logic/validateDraft';
 import { CategoryPicker } from './CategoryPicker';
 import { loadRefData } from './refData';
 import { TagInput } from './TagInput';
@@ -423,7 +423,7 @@ function Form(props: {
 
           <Card>
             <View style={lowConf.has('occurredOn') ? styles.warnInner : undefined}>
-              <DateField testID="transaction-date" label={t('tx.field.dateRequired')} value={occurredOn} today={today} onChange={touch(setOccurredOn, 'occurredOn')} error={fieldMsg(error, 'occurredOn')} />
+              <DateField testID="transaction-date" label={t('tx.field.dateRequired')} value={occurredOn} today={today} onChange={touch(setOccurredOn, 'occurredOn')} maxDate={today} error={fieldMsg(error, 'occurredOn') ?? liveDateMessage(occurredOn, today)} />
               {lowConf.has('occurredOn') ? <Text style={styles.warnHint}>{t('capture.ocr.fieldHint')}</Text> : null}
             </View>
             <View style={lowConf.has('note') ? styles.warnInner : undefined}>

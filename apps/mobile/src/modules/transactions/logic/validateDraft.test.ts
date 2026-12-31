@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   canSubmitTransactionDraft,
   checkExpenseBalanceForForm,
+  liveDateMessage,
   normalizeNote,
   normalizeTagList,
   validateTransactionDraft,
@@ -179,4 +180,13 @@ test('A1-04: canSubmitTransactionDraft trả false khi ngày giao dịch không 
   assert.equal(canSubmitTransactionDraft({ ...baseDraft(), occurredOn: 'invalid' }, today), false);
   assert.equal(canSubmitTransactionDraft({ ...baseDraft(), occurredOn: '2026-11-27' }, today), false);
   assert.equal(canSubmitTransactionDraft({ ...baseDraft(), occurredOn: '1999-12-31' }, today), false);
+});
+
+test('F01-EXTRA-DATE: liveDateMessage báo ngay lỗi ngày khi đã gõ đủ, im lặng khi đang gõ dở hoặc đúng', () => {
+  const today = '2026-11-26' as IsoDate;
+  assert.equal(liveDateMessage('12/1', today), undefined);
+  assert.equal(liveDateMessage('2026-11-26', today), undefined);
+  assert.equal(liveDateMessage('31/02/2026', today), 'Ngày không hợp lệ.');
+  assert.equal(liveDateMessage('2026-11-27', today), 'Ngày không được sau hôm nay.');
+  assert.equal(liveDateMessage('1999-12-31', today), 'Ngày không được trước 01/01/2000.');
 });
