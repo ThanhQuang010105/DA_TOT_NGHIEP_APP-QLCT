@@ -5,8 +5,10 @@
  */
 import type { Clock, Id, IdGenerator, Result, SettingsStore } from '@/core/types';
 import { createNoopAuthService, type AuthService, type AuthSession, type SignOutOptions } from '@/infra/auth';
+import { createNoopConnectivityProbe, type ConnectivityProbe } from '@/infra/connectivity';
 import { createNoopNetworkMonitor, type NetworkMonitor } from '@/infra/networkMonitor';
 import { createNoopRealtimeSync, type RealtimeSyncController } from '@/infra/realtimeSync';
+import { createNoopReceiptStorage, type ReceiptStorageService } from '@/infra/receiptStorage';
 import { createSettingsStore } from '@/infra/settings';
 import type { SqlDb } from '@/infra/sqlDb';
 import { createNoopSyncService, type SyncResult, type SyncService, type SyncState, type SyncStatus } from '@/infra/sync';
@@ -17,6 +19,18 @@ import {
   type BudgetNotifier,
   type BudgetService,
 } from '@/modules/budgets';
+import {
+  createCaptureService,
+  createTextCaptureService,
+  noopOfflineTextRecognizer,
+  noopReceiptOcrEngine,
+  noopTextParserEngine,
+  type CaptureService,
+  type OfflineTextRecognizerPort,
+  type ReceiptOcrEngine,
+  type TextCaptureService,
+  type TextParserEngine,
+} from '@/modules/capture';
 import { createGoalRepo, createGoalService, type GoalService } from '@/modules/goals';
 import {
   createRecurringRepo,
@@ -46,7 +60,7 @@ import {
 } from '@/modules/transactions';
 import { createWalletRepo, createWalletService, type Wallet, type WalletService } from '@/modules/wallets';
 
-export type { AuthService, AuthSession, NetworkMonitor, RealtimeSyncController, SignOutOptions, SyncResult, SyncService, SyncState, SyncStatus };
+export type { AuthService, AuthSession, ConnectivityProbe, NetworkMonitor, RealtimeSyncController, ReceiptStorageService, SignOutOptions, SyncResult, SyncService, SyncState, SyncStatus };
 
 export interface CompositionDeps {
   db: SqlDb;
@@ -55,10 +69,15 @@ export interface CompositionDeps {
   /** Bản "không làm gì" cho đến khi `infra` có thông báo thật (T72). */
   budgetNotifier?: BudgetNotifier;
   reminderScheduler?: ReminderScheduler;
+  receiptOcr?: ReceiptOcrEngine;
+  offlineRecognizer?: OfflineTextRecognizerPort;
+  textParser?: TextParserEngine;
+  receiptStorage?: ReceiptStorageService;
   auth?: AuthService;
   sync?: SyncService;
   realtime?: RealtimeSyncController;
   network?: NetworkMonitor;
+  connectivity?: ConnectivityProbe;
 }
 
 export interface OnboardingService {
@@ -86,10 +105,14 @@ export interface AppServices {
   reports: ReportService;
   recurring: RecurringService;
   goals: GoalService;
+  capture: CaptureService;
+  textCapture: TextCaptureService;
+  receiptStorage: ReceiptStorageService;
   auth: AuthService;
   sync: SyncService;
   realtime: RealtimeSyncController;
   network: NetworkMonitor;
+  connectivity: ConnectivityProbe;
   /**
    * Việc cần làm mỗi lần mở app (11 §5): chạy bù giao dịch định kỳ rồi lập lại lịch nhắc.
    * `processDue` đã tự gọi `refreshReminders`; không ném lỗi theo từng quy tắc.
@@ -104,6 +127,8 @@ export function composeApp(deps: CompositionDeps): AppServices {
   const sync = deps.sync ?? createNoopSyncService();
   const realtime = deps.realtime ?? createNoopRealtimeSync();
   const network = deps.network ?? createNoopNetworkMonitor();
+  const connectivity = deps.connectivity ?? createNoopConnectivityProbe(true);
+  const receiptStorage = deps.receiptStorage ?? createNoopReceiptStorage();
 
   // 1. wallets (đáy của đồ thị phụ thuộc)
   const walletRepo = createWalletRepo(db);
@@ -174,6 +199,16 @@ export function composeApp(deps: CompositionDeps): AppServices {
     clock,
   });
   const goals = createGoalService({ repo: createGoalRepo(db), clock });
+  const capture = createCaptureService({
+    ocr: deps.receiptOcr ?? noopReceiptOcrEngine,
+    offlineRecognizer: deps.offlineRecognizer ?? noopOfflineTextRecognizer,
+    clock,
+  });
+  const textCapture = createTextCaptureService({
+    parser: deps.textParser ?? noopTextParserEngine,
+    clock,
+    ids,
+  });
 
   const onboarding: OnboardingService = {
     async isOnboarded() {
@@ -221,10 +256,14 @@ export function composeApp(deps: CompositionDeps): AppServices {
     reports,
     recurring,
     goals,
+    capture,
+    textCapture,
+    receiptStorage,
     auth,
     sync,
     realtime,
     network,
+    connectivity,
     async runStartupTasks() {
       await recurring.processDue();
     },

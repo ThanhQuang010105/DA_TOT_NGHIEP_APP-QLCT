@@ -353,6 +353,7 @@ async function wipeUserTablesInTransaction(db: SqlDb): Promise<void> {
   await db.runAsync('DELETE FROM budgets');
   await db.runAsync('DELETE FROM transaction_tags');
   await db.runAsync('DELETE FROM tags');
+  await db.runAsync('DELETE FROM receipt_images');
 
   await db.runAsync('DROP TRIGGER IF EXISTS trg_tx_no_hard_delete');
   await db.runAsync('DELETE FROM transactions');

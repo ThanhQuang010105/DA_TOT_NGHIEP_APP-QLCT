@@ -1,0 +1,80 @@
+// Cửa chung của module `capture` (tách khỏi ui/index.ts để test Node không nạp react-native).
+export {
+  MAX_CLARIFICATION_TURNS,
+  TEXT_ENTRY_MAX_LENGTH,
+  type AnalyzeReceiptRequest,
+  type CaptureCategoryOption,
+  type CaptureEngineKind,
+  type CaptureFieldKey,
+  type CaptureOcrTier,
+  type CaptureService,
+  type CaptureServiceDeps,
+  type CaptureSource,
+  type CategoryAverageStats,
+  type ClarificationSession,
+  type ClarificationTurn,
+  type DuplicateWarningInfo,
+  type OfflineTextRecognizerPort,
+  type PreparedReceiptImage,
+  type RawReceiptExtraction,
+  type RawReceiptItem,
+  type RawTextParseResponse,
+  type RawTextTransactionItem,
+  type ReceiptDraft,
+  type ReceiptImagePickerPort,
+  type ReceiptLineItem,
+  type ReceiptOcrEngine,
+  type RedactionSummary,
+  type TextAnalyzeInput,
+  type TextAnalyzeOutcome,
+  type TextCaptureService,
+  type TextCaptureServiceDeps,
+  type TextDraftItem,
+  type TextDraftStatus,
+  type TextExistingCandidate,
+  type TextParseRequest,
+  type TextParseStatus,
+  type TextParserEngine,
+  type TextWalletOption,
+  type TransferSuggestion,
+  type UnusualAmountWarning,
+} from './types';
+export { createCaptureService, noopOfflineTextRecognizer, noopReceiptOcrEngine } from './logic/captureService';
+export { inferCategoryIdFromText, stripVietnameseDiacritics } from './logic/categoryKeywords';
+export {
+  DEDUP_MATCH_THRESHOLD,
+  extractBankRefFromText,
+  findBestDuplicateMatch,
+  findLevel1TextDuplicate,
+  planDuplicateMerge,
+  scoreDuplicateCandidate,
+  type DedupCandidate,
+  type DedupIncoming,
+  type DedupMatch,
+  type DedupMatchReason,
+  type PlannedDuplicateMerge,
+} from './logic/dedupEngine';
+export { extractGroundedAmounts, isAmountGrounded } from './logic/groundAmount';
+export { maskSensitiveText } from './logic/maskPii';
+export { parseReceiptRawText } from './logic/parseReceiptRegex';
+export { parseTextWithRules, type RegexParsedItem } from './logic/parseTextRegex';
+export {
+  buildReceiptNote,
+  formatReceiptQuantity,
+  isBetterReceiptDraft,
+  isReceiptImageLargeEnough,
+  LOW_CONFIDENCE_THRESHOLD,
+  MAX_RECEIPT_AMOUNT_VND,
+  MIN_RECEIPT_AMOUNT_VND,
+  MIN_RECEIPT_IMAGE_PX,
+  normalizeMerchantName,
+  normalizeReceiptDate,
+  parseReceiptAdjustmentVnd,
+  parseReceiptAmountVnd,
+  resolveReceiptCategoryId,
+  sanitizeReceiptDraft,
+  sanitizeReceiptItems,
+  shouldSuggestDeepScan,
+} from './logic/sanitizeReceipt';
+export { createTextCaptureService, noopTextParserEngine } from './logic/textEntryService';
+export { detectSuspectedTransfer, detectUnusualAmount } from './logic/textGuards';

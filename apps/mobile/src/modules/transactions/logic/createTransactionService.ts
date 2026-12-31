@@ -103,7 +103,7 @@ export function createTransactionService(deps: TransactionServiceDeps): Transact
         occurredOn: draft.occurredOn as Transaction['occurredOn'],
         note: normalizeNote(draft.note),
         transferPairId: null,
-        source: 'manual',
+        source: draft.source ?? 'manual',
         recurringRuleId: null,
         recurringDueOn: null,
         createdAt: now,

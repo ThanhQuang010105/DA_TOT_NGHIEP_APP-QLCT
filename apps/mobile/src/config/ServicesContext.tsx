@@ -1,4 +1,14 @@
 import React, { createContext, useContext, useMemo } from 'react';
+import { Alert } from 'react-native';
+import { addDays, periodRange } from '@/core/date';
+import { ensurePermission } from '@/infra/notifications';
+import { createReceiptImagePicker } from '@/infra/receiptImage';
+import type { BudgetUi } from '@/modules/budgets/ui';
+import { findBestDuplicateMatch, planDuplicateMerge } from '@/modules/capture';
+import type { AiAssistantUi, ReceiptCaptureUi } from '@/modules/capture/ui';
+import type { GoalUi } from '@/modules/goals/ui';
+import type { RecurringUi } from '@/modules/recurring/ui';
+import type { ReportUi } from '@/modules/reports/ui';
 import type { TransactionUi } from '@/modules/transactions';
 import type { AppServices } from './composition';
 
@@ -26,6 +36,53 @@ export function useTransactionUi(): TransactionUi {
       transfers: s.transfers,
       balances: s.balances,
       wallets: s.wallets,
+      receipts: s.receiptStorage,
+      dedup: {
+        async findDuplicate(input) {
+          const from = addDays(input.occurredOn, -1);
+          const to = addDays(input.occurredOn, 1);
+          const [pageRes, cats] = await Promise.all([
+            s.transactions.list({ from, to, kinds: [input.kind] }, null, 100),
+            s.transactionsApi.listCategories(input.kind),
+          ]);
+          if (!pageRes.ok) return null;
+          const otherIds = cats
+            .filter((c) => c.code === 'other_expense' || c.code === 'other_income')
+            .map((c) => c.id);
+          const candidates = pageRes.value.items
+            .filter((item) => item.transaction.kind === 'expense' || item.transaction.kind === 'income')
+            .map((item) => ({
+              id: item.transaction.id,
+              kind: item.transaction.kind as 'expense' | 'income',
+              amount: item.transaction.amount,
+              occurredOn: item.transaction.occurredOn,
+              note: item.transaction.note,
+              source: item.transaction.source,
+              createdAt: item.transaction.createdAt,
+              walletId: item.transaction.walletId,
+              categoryId: item.transaction.categoryId,
+            }));
+          const best = findBestDuplicateMatch(candidates, {
+            ...input,
+            createdAt: s.clock.now(),
+          });
+          if (!best) return null;
+          const plan = planDuplicateMerge(best.existing, input, otherIds);
+          return {
+            existingId: best.existing.id,
+            existingAmount: best.existing.amount,
+            existingOccurredOn: best.existing.occurredOn,
+            existingNote: best.existing.note,
+            existingCategoryId: best.existing.categoryId,
+            existingWalletId: best.existing.walletId,
+            existingSource: best.existing.source,
+            score: best.score,
+            mergedNote: plan.note,
+            mergedOccurredOn: plan.occurredOn,
+            mergedCategoryId: plan.categoryId,
+          };
+        },
+      },
       newId: () => s.ids.next(),
       today: () => s.clock.today(),
     }),
@@ -34,13 +91,6 @@ export function useTransactionUi(): TransactionUi {
 }
 
 // --- Các gói dịch vụ cho `ui` của từng module (ui không import config nên app/ ghép sẵn) ---
-import { Alert } from 'react-native';
-import { periodRange } from '@/core/date';
-import { ensurePermission } from '@/infra/notifications';
-import type { BudgetUi } from '@/modules/budgets/ui';
-import type { GoalUi } from '@/modules/goals/ui';
-import type { RecurringUi } from '@/modules/recurring/ui';
-import type { ReportUi } from '@/modules/reports/ui';
 
 /** Giải thích rồi mới xin quyền thông báo (REQ-NTF-31). Từ chối không chặn việc đang làm. */
 function askNotificationPermission(why: string): Promise<void> {
@@ -96,4 +146,87 @@ export function useGoalUi(): GoalUi {
 export function useReportUi(): ReportUi {
   const s = useServices();
   return useMemo(() => ({ reports: s.reports, today: () => s.clock.today() }), [s]);
+}
+
+export function useCaptureUi(): ReceiptCaptureUi {
+  const s = useServices();
+  return useMemo(
+    () => ({
+      capture: s.capture,
+      picker: createReceiptImagePicker(),
+    }),
+    [s],
+  );
+}
+
+export function useTextAssistantUi(): AiAssistantUi {
+  const s = useServices();
+  return useMemo(
+    () => ({
+      textCapture: s.textCapture,
+      connectivity: s.connectivity,
+      async loadContext() {
+        const [wallets, defaultWalletId, expCats, incCats, balSummary] = await Promise.all([
+          s.wallets.listActiveWallets(),
+          s.wallets.getDefaultWalletId(),
+          s.categories.list('expense'),
+          s.categories.list('income'),
+          s.balances.getWalletBalances(),
+        ]);
+        const balances: Record<string, number> = {};
+        for (const item of balSummary.items) balances[item.walletId] = item.balance;
+        return {
+          wallets,
+          defaultWalletId,
+          categories: [...expCats, ...incCats],
+          balances,
+        };
+      },
+      async loadExistingCandidates(anchor) {
+        const from = addDays(anchor, -7);
+        const to = addDays(anchor, 1);
+        const page = await s.transactions.list({ from, to }, null, 100);
+        if (!page.ok) return [];
+        return page.value.items
+          .filter((item) => item.transaction.kind === 'expense' || item.transaction.kind === 'income')
+          .map((item) => ({
+            id: item.transaction.id,
+            kind: item.transaction.kind as 'expense' | 'income',
+            amount: item.transaction.amount,
+            occurredOn: item.transaction.occurredOn,
+            note: item.transaction.note,
+          }));
+      },
+      async loadCategoryStats(categoryIds) {
+        const entries = await Promise.all(
+          categoryIds.map(async (id) => [id, await s.transactionsApi.getCategoryStats(id)] as const),
+        );
+        return Object.fromEntries(entries);
+      },
+      saveTransaction: (input) =>
+        s.transactions.create({
+          id: input.id,
+          kind: input.kind,
+          amount: input.amount,
+          categoryId: input.categoryId,
+          walletId: input.walletId,
+          occurredOn: input.occurredOn,
+          note: input.note,
+          tagNames: [],
+          source: 'chat',
+        }),
+      saveTransfer: (input) =>
+        s.transfers.create({
+          id: input.id,
+          fromWalletId: input.fromWalletId,
+          toWalletId: input.toWalletId,
+          amount: input.amount,
+          occurredOn: input.occurredOn,
+          note: input.note,
+        }),
+      today: () => s.clock.today(),
+      newId: () => s.ids.next(),
+    }),
+    [s],
+  );
 }

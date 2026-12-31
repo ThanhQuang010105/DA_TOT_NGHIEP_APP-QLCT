@@ -278,3 +278,18 @@ test('TC-F02-58: changeCategory giao dịch không có → TRANSACTION_NOT_FOUND
   const { svc } = setupCc();
   assert.equal(errOf(await svc.changeCategory('khong_co', 'cat_food')).code, 'TRANSACTION_NOT_FOUND');
 });
+
+test('F01-CAPTURE-01: create ghi đúng source = "ocr" khi truyền từ luồng quét ảnh (mặc định "manual")', async () => {
+  const { svc } = setup();
+  const r = valOf(await svc.create(create({ id: 't_ocr', source: 'ocr' })));
+  assert.equal(r.source, 'ocr');
+});
+
+test('F08-TX-01: create ghi đúng source = "chat" và phát onChanged', async () => {
+  const { svc, events } = setup();
+  const r = valOf(await svc.create(create({ id: 't_chat', source: 'chat', amount: 45_000 })));
+  assert.equal(r.source, 'chat');
+  assert.equal(events.length, 1);
+  assert.equal(events[0].action, 'create');
+  assert.equal(events[0].after?.amount, 45_000);
+});

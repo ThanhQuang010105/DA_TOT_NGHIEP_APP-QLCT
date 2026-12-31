@@ -230,6 +230,18 @@ export class FakeTransactionRepo implements TransactionRepo {
   async sumByDay(_r: DateRange) {
     return [];
   }
+  async getCategoryStats(categoryId: Id) {
+    const matched = this.rows.filter(
+      (r) => r.categoryId === categoryId && r.deletedAt === null && (r.kind === 'expense' || r.kind === 'income'),
+    );
+    const total = matched.reduce((sum, r) => sum + r.amount, 0);
+    return {
+      categoryId,
+      count: matched.length,
+      totalAmount: total as Vnd,
+      avgAmount: (matched.length > 0 ? Math.round(total / matched.length) : 0) as Vnd,
+    };
+  }
   // F06
   readonly batchCalls: Transaction[][] = [];
   async createRecurringBatch(rows: Transaction[]) {

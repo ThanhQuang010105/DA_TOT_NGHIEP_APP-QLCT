@@ -7,6 +7,7 @@ export type {
   TransactionPatch,
   CategoryRepo,
   CreateTransactionInput,
+  DuplicateTransactionMatch,
   FieldErrors,
   FormDefaults,
   OnTransactionChanged,
@@ -14,9 +15,12 @@ export type {
   TransactionChangeEvent,
   TransactionCursor,
   TransactionDetail,
+  TransactionDuplicatePort,
   TransactionFilter,
+  TransactionImageDraft,
   TransactionListItem,
   TransactionPage,
+  TransactionReceiptPort,
   TransactionRepo,
   TransactionService,
   TransactionServiceDeps,
@@ -29,7 +33,14 @@ export { createTransactionService } from './logic/createTransactionService';
 export { groupByDate } from './logic/groupByDate';
 export type { DateGroup } from './logic/groupByDate';
 export { getFormDefaults } from './logic/formDefaults';
-export { canSubmitTransactionDraft, normalizeNote, normalizeTagList, validateTransactionDraft } from './logic/validateDraft';
+export {
+  canSubmitTransactionDraft,
+  checkExpenseBalanceForForm,
+  normalizeNote,
+  normalizeTagList,
+  validateTransactionDraft,
+  type ExpenseBalanceCheck,
+} from './logic/validateDraft';
 export type {
   CategoryService,
   CategoryServiceDeps,
@@ -65,6 +76,7 @@ export { createTransferService } from './logic/transferService';
 export { createBalanceService } from './logic/balanceService';
 export { validateTransferDraft } from './logic/validateTransfer';
 export type {
+  CategoryStats,
   CategoryTotal,
   DayTotals,
   KindTotals,

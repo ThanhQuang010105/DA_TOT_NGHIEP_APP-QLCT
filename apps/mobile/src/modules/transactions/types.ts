@@ -61,8 +61,25 @@ export interface CreateTransactionInput {
   occurredOn: string; // chưa kiểm tra; ui gửi YYYY-MM-DD
   note: string | null;
   tagNames: string[]; // tên thẻ do người dùng gõ hoặc chọn; logic chuẩn hóa
+  /** Nguồn ghi nhận (mặc định 'manual'; cấm 'recurring' ở đây để giữ bất biến khóa ngoại). */
+  source?: 'manual' | 'ocr' | 'notification' | 'chat';
 }
-export type UpdateTransactionInput = Omit<CreateTransactionInput, 'id'>;
+export type UpdateTransactionInput = Omit<CreateTransactionInput, 'id' | 'source'>;
+
+/** Dữ liệu nháp từ màn hình quét ảnh đẩy vào TransactionForm để người dùng kiểm duyệt 1 chạm. */
+export interface TransactionImageDraft {
+  kind: 'expense' | 'income';
+  amount: number | null;
+  categoryId: Id | null;
+  occurredOn: IsoDate | null;
+  note: string | null;
+  source: 'ocr';
+  engineLabel: string;
+  imageUri?: string | null;
+  bankRefCode?: string | null;
+  lowConfidenceFields?: ('amount' | 'categoryId' | 'occurredOn' | 'note')[];
+  warningBanner?: string | null;
+}
 
 export interface FormDefaults {
   kind: 'expense' | 'income';
@@ -251,6 +268,8 @@ export interface TransactionRepo extends TransactionRepoLastUsed {
   sumByKind(range: DateRange): Promise<KindTotals>;
   sumByCategory(kind: CategoryKind, range: DateRange): Promise<CategoryTotal[]>;
   sumByDay(range: DateRange): Promise<DayTotals[]>;
+  /** Thống kê lịch sử theo danh mục (loại xóa mềm và chuyển ví) phục vụ cảnh báo số tiền bất thường (Q7). */
+  getCategoryStats(categoryId: Id): Promise<CategoryStats>;
   // F06: ghi một lô giao dịch định kỳ bằng ON CONFLICT DO NOTHING (không dùng INSERT OR IGNORE)
   createRecurringBatch(rows: Transaction[]): Promise<{ createdIds: Id[]; skipped: number }>;
   // F03
@@ -381,6 +400,12 @@ export interface CategoryTotal {
   total: Vnd;
   count: number;
 }
+export interface CategoryStats {
+  categoryId: Id;
+  count: number;
+  totalAmount: Vnd;
+  avgAmount: Vnd;
+}
 export interface DayTotals {
   date: IsoDate;
   income: Vnd;
@@ -409,10 +434,14 @@ export interface TransactionsApi {
   sumByKind(range: DateRange): Promise<KindTotals>; // F05
   sumByCategory(kind: CategoryKind, range: DateRange): Promise<CategoryTotal[]>; // F05
   sumByDay(range: DateRange): Promise<DayTotals[]>; // F05
+  getCategoryStats(categoryId: Id): Promise<CategoryStats>; // F08 (Q7)
   createRecurringBatch(drafts: RecurringDraft[]): Promise<RecurringBatchResult>; // F06
 }
 export interface TransactionsApiDeps {
-  repo: Pick<TransactionRepo, 'sumExpenseForCategory' | 'sumByKind' | 'sumByCategory' | 'sumByDay' | 'createRecurringBatch'>;
+  repo: Pick<
+    TransactionRepo,
+    'sumExpenseForCategory' | 'sumByKind' | 'sumByCategory' | 'sumByDay' | 'getCategoryStats' | 'createRecurringBatch'
+  >;
   categories: Pick<CategoryRepo, 'findById' | 'list'>;
   wallets: Pick<WalletsApi, 'getWallet'>;
   clock: Clock;
@@ -422,6 +451,37 @@ export interface TransactionsApiDeps {
 
 // --- Gói dịch vụ cấp cho `ui` của module (do `app/` ghép, vì ui không import config) ---
 
+export interface TransactionReceiptPort {
+  attachReceipt(transactionId: Id, sourceUri: string): Promise<{ localUri: string; storagePath: string | null; uploaded: boolean }>;
+  getReceiptImageUri(transactionId: Id, source?: TransactionSource): Promise<string | null>;
+}
+
+export interface DuplicateTransactionMatch {
+  existingId: Id;
+  existingAmount: Vnd;
+  existingOccurredOn: IsoDate;
+  existingNote: string | null;
+  existingCategoryId: Id | null;
+  existingWalletId: Id;
+  existingSource: TransactionSource;
+  score: number;
+  mergedNote: string | null;
+  mergedOccurredOn: IsoDate;
+  mergedCategoryId: Id | null;
+}
+
+export interface TransactionDuplicatePort {
+  findDuplicate(input: {
+    kind: 'expense' | 'income';
+    amount: Vnd;
+    occurredOn: IsoDate;
+    note: string | null;
+    categoryId: Id | null;
+    source: 'ocr' | 'notification';
+    bankRefCode?: string | null;
+  }): Promise<DuplicateTransactionMatch | null>;
+}
+
 export interface TransactionUi {
   transactions: TransactionService;
   categories: CategoryService;
@@ -429,6 +489,8 @@ export interface TransactionUi {
   transfers: TransferService;
   balances: BalanceService;
   wallets: WalletsApi & { getDefaultWalletId(): Promise<Id | null> };
+  receipts?: TransactionReceiptPort;
+  dedup?: TransactionDuplicatePort;
   newId: () => Id;
   today: () => IsoDate;
 }

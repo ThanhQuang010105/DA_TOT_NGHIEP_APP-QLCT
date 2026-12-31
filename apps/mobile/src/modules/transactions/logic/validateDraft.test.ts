@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canSubmitTransactionDraft, liveDateMessage, normalizeNote, normalizeTagList, validateTransactionDraft } from './validateDraft';
+import {
+  canSubmitTransactionDraft,
+  checkExpenseBalanceForForm,
+  liveDateMessage,
+  normalizeNote,
+  normalizeTagList,
+  validateTransactionDraft,
+} from './validateDraft';
 import type { CreateTransactionInput, ValidationContext } from '../types';
 import type { IsoDate } from '@/core/types';
 
@@ -86,6 +93,70 @@ test('F01-EXTRA-03: normalizeNote cắt đầu cuối, rỗng thành null', () =
 test('A1-01: canSubmitTransactionDraft trả true khi đủ trường bắt buộc và số tiền > 0', () => {
   const d = baseDraft();
   assert.equal(canSubmitTransactionDraft(d, '2026-11-26' as IsoDate), true);
+});
+
+test('F01-BAL-01: chi vượt quá số dư ví hiện tại khi thêm mới báo insufficient và tính đúng số tiền thiếu', () => {
+  const r = checkExpenseBalanceForForm({
+    kind: 'expense',
+    amount: 444_000,
+    walletId: 'w1',
+    walletBalance: 300_000,
+    editing: false,
+  });
+  assert.deepEqual(r, { insufficient: true, available: 300_000, shortfall: 144_000 });
+});
+
+test('F01-BAL-02: chi bằng đúng số dư (về 0đ) hoặc ghi thu nhập luôn hợp lệ', () => {
+  assert.equal(
+    checkExpenseBalanceForForm({ kind: 'expense', amount: 300_000, walletId: 'w1', walletBalance: 300_000, editing: false }).insufficient,
+    false,
+  );
+  assert.equal(
+    checkExpenseBalanceForForm({ kind: 'income', amount: 1_000_000, walletId: 'w1', walletBalance: 0, editing: false }).insufficient,
+    false,
+  );
+});
+
+test('F01-BAL-03: sửa giao dịch chi trên cùng ví cộng hoàn số tiền gốc trước khi kiểm tra số dư', () => {
+  // Ví gốc 500k, đã chi 200k -> còn 300k. Sửa 200k lên 450k vẫn đủ (available = 500k)
+  const okEdit = checkExpenseBalanceForForm({
+    kind: 'expense',
+    amount: 450_000,
+    walletId: 'w1',
+    walletBalance: 300_000,
+    editing: true,
+    initialKind: 'expense',
+    initialWalletId: 'w1',
+    initialAmount: 200_000,
+  });
+  assert.deepEqual(okEdit, { insufficient: false, available: 500_000, shortfall: 0 });
+
+  // Sửa lên 550k -> vượt 50k -> bị chặn
+  const overEdit = checkExpenseBalanceForForm({
+    kind: 'expense',
+    amount: 550_000,
+    walletId: 'w1',
+    walletBalance: 300_000,
+    editing: true,
+    initialKind: 'expense',
+    initialWalletId: 'w1',
+    initialAmount: 200_000,
+  });
+  assert.deepEqual(overEdit, { insufficient: true, available: 500_000, shortfall: 50_000 });
+});
+
+test('F01-BAL-04: sửa giao dịch chi và đổi sang ví khác kiểm tra trực tiếp số dư ví mới', () => {
+  const switched = checkExpenseBalanceForForm({
+    kind: 'expense',
+    amount: 200_000,
+    walletId: 'w2',
+    walletBalance: 100_000,
+    editing: true,
+    initialKind: 'expense',
+    initialWalletId: 'w1',
+    initialAmount: 200_000,
+  });
+  assert.deepEqual(switched, { insufficient: true, available: 100_000, shortfall: 100_000 });
 });
 
 test('A1-02: canSubmitTransactionDraft trả false khi số tiền null, 0, âm hoặc vượt giới hạn', () => {

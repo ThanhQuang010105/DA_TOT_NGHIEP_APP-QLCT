@@ -55,7 +55,7 @@ Theo mô tả PR của Vinh:
 
 **Trước khi dùng**
 
-1. Người quản lý Supabase chạy `supabase/migrations/0004_wallet_tombstones.sql`. Chưa chạy thì đồng bộ vẫn hoạt động, nhưng máy khác không biết ví đã bị xóa.
+1. Người quản lý Supabase chạy `supabase/migrations/0006_wallet_tombstones.sql`. Chưa chạy thì đồng bộ vẫn hoạt động, nhưng máy khác không biết ví đã bị xóa.
 2. Mở app bằng code này sẽ nâng database trên điện thoại lên bản 3. Sau đó chạy code cũ, app **không khởi động được** (phải xóa dữ liệu app hoặc quay lại code mới).
 3. Spec F03 vẫn ghi "không xóa ví" (DEC-26). Cần nhóm đồng ý rồi mới cập nhật.
 

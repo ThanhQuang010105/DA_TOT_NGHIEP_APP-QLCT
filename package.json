@@ -12,5 +12,8 @@
     "verify:sync": "npm --prefix apps/mobile run verify:sync",
     "start": "npm --prefix apps/mobile run start",
     "android": "npm --prefix apps/mobile run android"
+  },
+  "devDependencies": {
+    "supabase": "^3.8.0"
   }
 }

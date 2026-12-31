@@ -17,6 +17,7 @@ export function createTransactionsApi({
     sumByKind: (range) => repo.sumByKind(range),
     sumByCategory: (kind, range) => repo.sumByCategory(kind, range),
     sumByDay: (range) => repo.sumByDay(range),
+    getCategoryStats: (categoryId) => repo.getCategoryStats(categoryId),
 
     /**
      * Ghi một lô giao dịch định kỳ (F06 §7). Kiểm tra lại ví và hạng mục; lỗi ở một dòng làm cả lô thất bại
