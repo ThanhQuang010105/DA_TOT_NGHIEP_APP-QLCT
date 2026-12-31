@@ -660,7 +660,7 @@ test('SYNC-05: đồng bộ xóa cứng qua sync_tombstones theo thứ tự con-
 
   assert.deepEqual(
     backend.deleteCalls.filter((d) => d.table !== 'sync_tombstones').map((d) => d.table),
-    [...TOMBSTONE_TABLES_REVERSE],
+    TOMBSTONE_TABLES_REVERSE.filter((t) => t !== 'wallets'), // kịch bản này không xóa ví
   );
   assert.ok(
     backend.deleteCalls
@@ -1548,4 +1548,71 @@ test('SYNC-22: tự phục hồi lỗi khóa ngoại 23503 khi bản ghi cha cù
   assert.equal(badRes.ok, false);
   if (!badRes.ok) assert.equal(badRes.reason, 'error');
   assert.equal(backend.getRows('wallets').some((w) => w.id === 'w_foreign'), false);
+});
+
+async function walletDeleteScenario() {
+  const clock = // Mốc xóa do trigger lấy giờ thật, nên đồng hồ giả phải ở quá khứ như trên máy thật.
+  createStepClock('2026-01-01T10:00:00.000Z');
+  const backend = new FakeSupabaseBackend();
+  backend.enforceForeignKeys = true;
+  const t0 = clock.now();
+  const device = async () => {
+    const db = await openMigratedMemoryDb();
+    const sync = createSyncService({ db, supabase: backend, getSession: async () => ({ userId: 'user-1' }), clock });
+    return { db, sync, run: async () => assert.equal((await sync.syncNow()).ok, true) };
+  };
+  const a = await device();
+  const b = await device();
+  await a.db.runAsync(
+    "INSERT INTO wallets (id, name, name_key, created_at, updated_at, type) VALUES ('w-del', 'Ví nhầm', 'ví nhầm', ?, ?, 'cash')",
+    [t0, t0],
+  );
+  await a.run();
+  await b.run();
+  const wallet = (db: TestDb) => db.getFirstAsync<{ id: string }>("SELECT id FROM wallets WHERE id = 'w-del'");
+  const cloudWallet = () => (backend.tables.get('wallets') ?? []).some((w) => w.id === 'w-del');
+  return { clock, a, b, wallet, cloudWallet };
+}
+
+const addExpense = (db: TestDb, at: string) =>
+  db.runAsync(
+    "INSERT INTO transactions (id, kind, amount, wallet_id, category_id, occurred_on, created_at, updated_at) VALUES ('tx-b', 'expense', 5000, 'w-del', 'cat_food', '2026-01-01', ?, ?)",
+    [at, at],
+  );
+
+test('SYNC-WD-01: xóa ví chưa dùng lan sang cloud và thiết bị khác, không hồi sinh', async () => {
+  const { clock, a, b, wallet, cloudWallet } = await walletDeleteScenario();
+  clock.advanceMs(60_000);
+  await a.db.runAsync("DELETE FROM wallets WHERE id = 'w-del'");
+  await a.run();
+  assert.equal(cloudWallet(), false);
+  await b.run();
+  assert.equal(await wallet(b.db), null);
+  await a.run();
+  assert.equal(await wallet(a.db), null);
+});
+
+test('SYNC-WD-02: thiết bị khác đã đẩy giao dịch vào ví thì lệnh xóa bị hủy, ví được giữ', async () => {
+  const { clock, a, b, wallet, cloudWallet } = await walletDeleteScenario();
+  clock.advanceMs(60_000);
+  await addExpense(b.db, clock.now());
+  await b.run();
+  await a.db.runAsync("DELETE FROM wallets WHERE id = 'w-del'");
+  await a.run();
+  assert.equal(cloudWallet(), true);
+  assert.ok(await wallet(a.db));
+  assert.ok(await a.db.getFirstAsync("SELECT 1 AS x FROM transactions WHERE id = 'tx-b'"));
+});
+
+test('SYNC-WD-03: giao dịch chưa đẩy trên thiết bị khác giữ lại ví đã bị xóa ở nơi khác', async () => {
+  const { clock, a, b, wallet, cloudWallet } = await walletDeleteScenario();
+  clock.advanceMs(60_000);
+  await addExpense(b.db, clock.now());
+  await a.db.runAsync("DELETE FROM wallets WHERE id = 'w-del'");
+  await a.run();
+  await b.run();
+  assert.ok(await wallet(b.db));
+  assert.equal(cloudWallet(), true);
+  await a.run();
+  assert.ok(await wallet(a.db));
 });

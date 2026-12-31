@@ -48,7 +48,7 @@ test('TC-F03-39: create khi đã có 20 ví → WALLET_LIMIT', async () => {
   repo.countActiveOverride = 20;
   const e = errOf(await svc.create(input()));
   assert.equal(e.code, 'WALLET_LIMIT');
-  assert.equal(e.message, 'Tối đa 20 ví đang dùng. Hãy lưu trữ bớt ví không dùng.');
+  assert.equal(e.message, 'Tối đa 20 ví đang dùng. Hãy ẩn bớt ví không dùng.');
 });
 test("TC-F03-40: create khi repo insert trả 'duplicate' → ok với bản đã có", async () => {
   const { svc, repo } = setup();
@@ -90,7 +90,7 @@ test('TC-F03-46: update ví đã lưu trữ → WALLET_ARCHIVED_READONLY', async
   const { svc } = setup({ extra: [old()] });
   const e = errOf(await svc.update('w_old', upd));
   assert.equal(e.code, 'WALLET_ARCHIVED_READONLY');
-  assert.equal(e.message, 'Hãy khôi phục ví trước khi sửa.');
+  assert.equal(e.message, 'Hãy hiện lại ví trước khi sửa.');
 });
 test('TC-F03-47: update ví không có → WALLET_NOT_FOUND', async () => {
   const { svc } = setup();
@@ -144,7 +144,7 @@ test('TC-F03-56: setDefault ví đã lưu trữ → WALLET_ARCHIVED', async () =
   const { svc } = setup({ extra: [old()] });
   const e = errOf(await svc.setDefault('w_old'));
   assert.equal(e.code, 'WALLET_ARCHIVED');
-  assert.equal(e.message, 'Ví này đã được lưu trữ.');
+  assert.equal(e.message, 'Ví này đang bị ẩn.');
 });
 test('TC-F03-57: setDefault ví không có → WALLET_NOT_FOUND', async () => {
   const { svc } = setup();

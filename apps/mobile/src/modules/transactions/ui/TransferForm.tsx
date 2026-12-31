@@ -11,6 +11,7 @@ import { useLoad } from '@/shared/hooks';
 import { Icon } from '@/shared/Icon';
 import { colors } from '@/shared/theme';
 import { Async, Banner, Button, Card, DateField, EmptyState, MoneyInput, Screen, TextField, useDiscardGuard, useSnackbar } from '@/shared/ui';
+import { liveDateMessage } from '../logic/validateDraft';
 import type { TransactionUi, TransferDetail } from '../types';
 import type { RefData } from './refData';
 
@@ -204,7 +205,7 @@ function Form(props: { ui: TransactionUi; pairId?: string; detail: TransferDetai
       </Card>
 
       <Card>
-        <DateField testID="transfer-date" label={t('transfer.date')} value={date} today={ui.today() as IsoDate} onChange={touch(setDate)} error={fieldMsg(error, 'occurredOn')} />
+        <DateField testID="transfer-date" label={t('transfer.date')} value={date} today={ui.today() as IsoDate} onChange={touch(setDate)} maxDate={ui.today() as IsoDate} error={fieldMsg(error, 'occurredOn') ?? liveDateMessage(date, ui.today() as IsoDate)} />
         <TextField testID="transfer-note" label={t('transfer.note')} placeholder={t('transfer.notePlaceholder')} value={note} onChangeText={touch(setNote)} maxLength={200} counterFrom={150} error={fieldMsg(error, 'note')} />
       </Card>
 

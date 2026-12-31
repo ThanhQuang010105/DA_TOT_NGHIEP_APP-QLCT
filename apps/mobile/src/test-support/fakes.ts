@@ -102,6 +102,17 @@ export class FakeWalletRepo implements WalletRepo {
     w.updatedAt = updatedAt;
     return true;
   }
+  /** Id ví được coi là đã có giao dịch / định kỳ. */
+  readonly referenced = new Set<Id>();
+  async isReferenced(id: Id) {
+    return this.referenced.has(id);
+  }
+  async remove(id: Id) {
+    if (this.referenced.has(id)) throw new DomainError('WALLET_IN_USE');
+    const before = this.rows.length;
+    this.rows = this.rows.filter((r) => r.id !== id);
+    return this.rows.length < before;
+  }
 }
 
 /** Dữ liệu cơ sở của F03 §12.4: hai ví đang dùng. */

@@ -102,6 +102,8 @@ export function DateField(props: {
   onChange: (value: string) => void;
   quick?: ('today' | 'yesterday')[];
   minDate?: IsoDate;
+  /** Ngày muộn nhất được chọn (ví dụ "hôm nay" khi ghi giao dịch). */
+  maxDate?: IsoDate;
   editable?: boolean;
   error?: string;
   testID?: string;
@@ -260,7 +262,8 @@ export function DateField(props: {
                   `${id}-cal-month-${i + 1}`,
                   `Th ${i + 1}`,
                   i + 1 === viewMonthNo,
-                  props.minDate !== undefined && month.slice(0, 7) < props.minDate.slice(0, 7),
+                  (props.minDate !== undefined && month.slice(0, 7) < props.minDate.slice(0, 7)) ||
+                  (props.maxDate !== undefined && month.slice(0, 7) > props.maxDate.slice(0, 7)),
                   () => {
                     setViewMonth(month);
                     setMode('day');
@@ -277,7 +280,8 @@ export function DateField(props: {
                   `${id}-cal-year-${year}`,
                   String(year),
                   year === viewYear,
-                  props.minDate !== undefined && year < Number(props.minDate.slice(0, 4)),
+                  (props.minDate !== undefined && year < Number(props.minDate.slice(0, 4))) ||
+                  (props.maxDate !== undefined && year > Number(props.maxDate.slice(0, 4))),
                   () => {
                     setViewMonth(toIsoMonth(year, viewMonthNo));
                     setMode('month'); // chọn năm xong thì chọn tiếp tháng, rồi ngày
@@ -299,7 +303,7 @@ export function DateField(props: {
                 const inMonth = d.slice(0, 7) === currentMonthPrefix;
                 const selected = d === props.value;
                 const isToday = d === props.today;
-                const disabled = props.minDate !== undefined && d < props.minDate;
+                const disabled = (props.minDate !== undefined && d < props.minDate) || (props.maxDate !== undefined && d > props.maxDate);
                 return (
                   <Pressable
                     key={d}

@@ -10,7 +10,7 @@ import { useLoad } from '@/shared/hooks';
 import { colors } from '@/shared/theme';
 import { Async, Banner, Button, Card, ConfirmDialog, DateField, EmptyState, MoneyInput, Screen, Segmented, TextField, useDiscardGuard, useSnackbar } from '@/shared/ui';
 import type { Category, TransactionUi } from '../types';
-import { canSubmitTransactionDraft } from '../logic/validateDraft';
+import { canSubmitTransactionDraft, liveDateMessage } from '../logic/validateDraft';
 import { CategoryPicker } from './CategoryPicker';
 import { loadRefData } from './refData';
 import { TagInput } from './TagInput';
@@ -226,7 +226,7 @@ function Form(props: { ui: TransactionUi; id?: string; initial: Initial; ref_: A
           </Card>
 
           <Card>
-            <DateField testID="transaction-date" label={t('tx.field.dateRequired')} value={occurredOn} today={today} onChange={touch(setOccurredOn)} error={fieldMsg(error, 'occurredOn')} />
+            <DateField testID="transaction-date" label={t('tx.field.dateRequired')} value={occurredOn} today={today} onChange={touch(setOccurredOn)} maxDate={today} error={fieldMsg(error, 'occurredOn') ?? liveDateMessage(occurredOn, today)} />
             <TextField testID="transaction-note" label={t('tx.field.noteOptional')} placeholder={t('tx.field.notePlaceholder')} value={note} onChangeText={touch(setNote)} maxLength={200} counterFrom={150} error={fieldMsg(error, 'note')} />
             <TagInput tags={ui.tags} value={tagNames} onChange={touch(setTagNames)} error={fieldMsg(error, 'tagNames')} />
           </Card>

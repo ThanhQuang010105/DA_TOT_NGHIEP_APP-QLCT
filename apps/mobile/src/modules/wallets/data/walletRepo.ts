@@ -97,6 +97,34 @@ export function createWalletRepo(db: SqlDb): WalletRepo {
       }
     },
 
+    async isReferenced(id) {
+      // Chỉ hỏi "có dòng con không" trên hai bảng có khóa ngoại tới ví; không đọc dữ liệu của module khác.
+      const row = await db.getFirstAsync(
+        'SELECT 1 AS x FROM transactions WHERE wallet_id = ? UNION ALL SELECT 1 FROM recurring_rules WHERE wallet_id = ? LIMIT 1',
+        [id, id],
+      );
+      return !!row;
+    },
+
+    async remove(id) {
+      let changes: number;
+      try {
+        // Kiểm tra ngay trong DELETE để luôn còn ít nhất một ví đang dùng.
+        const res = await db.runAsync(
+          'DELETE FROM wallets WHERE id = ? AND (archived_at IS NOT NULL OR (SELECT COUNT(*) FROM wallets WHERE archived_at IS NULL) > 1)',
+          [id],
+        );
+        changes = res.changes;
+      } catch (e) {
+        if (/FOREIGN KEY constraint failed/i.test(String((e as Error)?.message))) throw new DomainError('WALLET_IN_USE', e);
+        throw e;
+      }
+      if (changes === 0 && (await db.getFirstAsync('SELECT 1 AS x FROM wallets WHERE id = ?', [id]))) {
+        throw new DomainError('WALLET_LAST_ACTIVE');
+      }
+      return changes > 0;
+    },
+
     async setArchived(id, archivedAt, updatedAt) {
       try {
         // Kiểm tra ngay trong UPDATE để hai lần lưu trữ đồng thời vẫn giữ lại ít nhất một ví.

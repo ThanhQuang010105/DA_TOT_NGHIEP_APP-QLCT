@@ -122,6 +122,39 @@ function Form(props: {
     }
   };
 
+  const [canDelete, setCanDelete] = useState<boolean | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    if (w) {
+      props.wallets.canDelete(w.id).then((v) => alive && setCanDelete(v)).catch(() => alive && setCanDelete(false));
+    }
+    return () => {
+      alive = false;
+    };
+  }, [w?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const doDelete = async () => {
+    if (!w || operation.current) return;
+    operation.current = true;
+    setBusy(true);
+    setError(null);
+    setConfirmDelete(false);
+    try {
+      const r = await props.wallets.remove(w.id);
+      if (!r.ok) return void setError(r.error);
+      setDirty(false);
+      snackbar.show({ message: t('wallet.deleted') });
+      // Về thẳng danh sách ví: màn chi tiết của ví vừa xóa không còn dữ liệu.
+      router.dismissTo('/wallets');
+      notifyDataChanged();
+    } catch {
+      setError({ code: 'SAVE_ERROR', message: t('wallet.actionError') });
+    } finally {
+      operation.current = false;
+      setBusy(false);
+    }
+  };
+
   const confirmArchive = async () => {
     if (!w || operation.current) return;
     operation.current = true;
@@ -219,9 +252,29 @@ function Form(props: {
         ) : null}
       </Card>
 
-      {!props.isNew && !readOnly && props.activeCount > 1 ? (
-        <Button testID="wallet-archive" variant="danger" label={t('wallet.archive')} onPress={confirmArchive} disabled={busy} />
+      {!props.isNew && canDelete ? (
+        <View style={styles.dangerBlock}>
+          <Button testID="wallet-delete" variant="danger" label={t('wallet.delete')} onPress={() => setConfirmDelete(true)} disabled={busy} />
+          <Text style={styles.dangerHint}>{t('wallet.deleteHint')}</Text>
+        </View>
       ) : null}
+      {!props.isNew && canDelete === false && !readOnly && props.activeCount > 1 ? (
+        <View style={styles.dangerBlock}>
+          <Button testID="wallet-archive" variant="danger" label={t('wallet.archive')} onPress={confirmArchive} disabled={busy} />
+          <Text style={styles.dangerHint}>{t('wallet.archiveHint')}</Text>
+        </View>
+      ) : null}
+
+      <ConfirmDialog
+        visible={confirmDelete}
+        title={t('wallet.deleteTitle')}
+        body={tf('wallet.deleteBody', { name: w?.name ?? '' })}
+        confirmLabel={t('wallet.deleteConfirm')}
+        cancelLabel={t('common.cancel')}
+        destructive
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={doDelete}
+      />
 
       <ConfirmDialog
         visible={archiveBal !== null}
@@ -238,6 +291,8 @@ function Form(props: {
 }
 
 const styles = StyleSheet.create({
+  dangerBlock: { gap: 6, marginTop: 4 },
+  dangerHint: { fontSize: 12, color: colors.muted, textAlign: 'center' },
   label: { fontSize: 13, fontWeight: '600', color: colors.muted, marginBottom: 6 },
   note: { fontSize: 12, color: colors.muted, marginTop: -6, marginBottom: 14 },
   err: { color: colors.danger, fontSize: 12, fontWeight: '500', marginBottom: 8 },

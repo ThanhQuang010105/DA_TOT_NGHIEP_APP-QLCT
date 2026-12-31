@@ -73,6 +73,10 @@ export interface WalletRepo {
   update(id: Id, patch: WalletPatch, updatedAt: IsoTimestamp): Promise<boolean>;
   /** Ném DomainError khi lưu trữ ví cuối cùng hoặc khôi phục trùng tên. */
   setArchived(id: Id, archivedAt: IsoTimestamp | null, updatedAt: IsoTimestamp): Promise<boolean>;
+  /** Đã từng có giao dịch hoặc quy tắc định kỳ (kể cả đã xóa mềm). */
+  isReferenced(id: Id): Promise<boolean>;
+  /** Xóa hẳn. Ném DomainError `WALLET_IN_USE` hoặc `WALLET_LAST_ACTIVE`. */
+  remove(id: Id): Promise<boolean>;
 }
 
 export interface WalletServiceDeps {
@@ -86,6 +90,9 @@ export interface WalletService extends WalletsApi {
   update(id: Id, input: UpdateWalletInput): Promise<Result<Wallet>>;
   archive(id: Id): Promise<Result<Wallet>>;
   restore(id: Id): Promise<Result<Wallet>>;
+  /** true nếu ví chưa dùng và không phải ví đang dùng cuối cùng. */
+  canDelete(id: Id): Promise<boolean>;
+  remove(id: Id): Promise<Result<void>>;
   setDefault(id: Id): Promise<Result<void>>;
   getDefaultWalletId(): Promise<Id | null>; // theo BR-F03-09; null nếu không còn ví đang dùng
 }

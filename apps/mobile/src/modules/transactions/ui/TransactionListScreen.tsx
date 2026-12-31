@@ -406,7 +406,7 @@ function FilterSheet(props: { visible: boolean; onClose: () => void; ui: Transac
       <Text style={styles.sheetLabel}>Ví</Text>
       <View style={styles.sheetChipRow}>
         {(props.ref_?.wallets ?? []).map((w) => (
-          <Chip key={w.id} label={w.archivedAt ? `${w.name} (đã lưu trữ)` : w.name} selected={f.walletId === w.id} onPress={() => setF({ ...f, walletId: f.walletId === w.id ? undefined : w.id })} />
+          <Chip key={w.id} label={w.archivedAt ? `${w.name} (đã ẩn)` : w.name} selected={f.walletId === w.id} onPress={() => setF({ ...f, walletId: f.walletId === w.id ? undefined : w.id })} />
         ))}
       </View>
       {!transferOnly ? (
