@@ -1,4 +1,5 @@
 import { SYNCED_TABLES } from '@/infra/auth';
+import { OPTIONAL_SYNC_TABLES } from '@/infra/sync';
 
 export const REALTIME_DEBOUNCE_MS = 300;
 export const REALTIME_SYNC_TABLES = [...SYNCED_TABLES, 'sync_tombstones'] as const;
@@ -54,7 +55,7 @@ export function createRealtimeSync(deps: RealtimeSyncDeps): RealtimeSyncControll
     deps.clearTimeoutFn ?? ((id) => clearTimeout(id));
 
   let activeUserId: string | null = null;
-  let activeChannel: RealtimeChannelLike | null = null;
+  let activeChannels: RealtimeChannelLike[] = [];
   let activeCallback: (() => void) | null = null;
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -69,14 +70,15 @@ export function createRealtimeSync(deps: RealtimeSyncDeps): RealtimeSyncControll
     clearDebounce();
     activeUserId = null;
     activeCallback = null;
-    const ch = activeChannel;
-    activeChannel = null;
-    if (!ch) return;
-    try {
-      const res = deps.supabase.removeChannel ? deps.supabase.removeChannel(ch) : ch.unsubscribe();
-      void Promise.resolve(res).catch(() => {});
-    } catch {
-      // Bỏ qua lỗi dọn kênh khi đang tắt app hoặc mất mạng.
+    const channels = activeChannels;
+    activeChannels = [];
+    for (const ch of channels) {
+      try {
+        const res = deps.supabase.removeChannel ? deps.supabase.removeChannel(ch) : ch.unsubscribe();
+        void Promise.resolve(res).catch(() => {});
+      } catch {
+        // Bỏ qua lỗi dọn kênh khi đang tắt app hoặc mất mạng.
+      }
     }
   };
 
@@ -96,7 +98,7 @@ export function createRealtimeSync(deps: RealtimeSyncDeps): RealtimeSyncControll
       stop();
       return;
     }
-    if (activeUserId === trimmed && activeChannel !== null) {
+    if (activeUserId === trimmed && activeChannels.length > 0) {
       activeCallback = onRemoteChange;
       return;
     }
@@ -105,33 +107,30 @@ export function createRealtimeSync(deps: RealtimeSyncDeps): RealtimeSyncControll
     activeUserId = trimmed;
     activeCallback = onRemoteChange;
 
-    let channel = deps.supabase.channel(`sync-user-${trimmed}`);
     const filter = `user_id=eq.${trimmed}`;
-    for (const table of tables) {
-      channel = channel.on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table,
-          filter,
-        },
-        () => {
+    const open = (name: string, names: readonly string[], onStatus?: (status: string) => void) => {
+      if (names.length === 0) return;
+      let channel = deps.supabase.channel(name);
+      for (const table of names) {
+        channel = channel.on('postgres_changes', { event: '*', schema: 'public', table, filter }, () => {
           scheduleTrigger(trimmed);
-        },
-      );
-    }
+        });
+      }
+      activeChannels.push(channel);
+      channel.subscribe(onStatus);
+    };
 
-    activeChannel = channel;
-    channel.subscribe((status) => {
-      deps.onStatusChange?.(status);
-    });
+    // Bảng tùy chọn nghe ở kênh riêng: nếu máy chủ chưa có bảng thì chỉ kênh đó hỏng.
+    open(`sync-user-${trimmed}`, tables.filter((n) => !OPTIONAL_SYNC_TABLES.includes(n)), (status) =>
+      deps.onStatusChange?.(status),
+    );
+    open(`sync-optional-${trimmed}`, tables.filter((n) => OPTIONAL_SYNC_TABLES.includes(n)));
   };
 
   return {
     start,
     stop,
-    isSubscribed: () => activeChannel !== null,
+    isSubscribed: () => activeChannels.length > 0,
     currentUserId: () => activeUserId,
   };
 }

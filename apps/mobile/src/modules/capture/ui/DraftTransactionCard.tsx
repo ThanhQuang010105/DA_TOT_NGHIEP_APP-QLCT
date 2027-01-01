@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatDate } from '@/core/date';
 import { t, tf } from '@/core/i18n/vi';
@@ -6,76 +6,28 @@ import { formatVnd } from '@/core/money';
 import type { Id } from '@/core/types';
 import type { Category } from '@/modules/transactions';
 import type { Wallet } from '@/modules/wallets';
-import { WalletPicker } from '@/modules/wallets/ui';
 import { Icon } from '@/shared/Icon';
 import { categoryIcon } from '@/shared/icons';
 import { colors, shadow, sizes, tabular } from '@/shared/theme';
-import { AmountText, Banner, ConfirmDialog, IconBadge, Segmented } from '@/shared/ui';
+import { AmountText, Banner, IconBadge } from '@/shared/ui';
 import type { TextDraftItem } from '../types';
 
-export type DraftModeChoice = 'expense' | 'income' | 'transfer';
-
-export interface DraftConfirmPayload {
-  draft: TextDraftItem;
-  mode: DraftModeChoice;
-  fromWalletId: Id;
-  toWalletId: Id | null;
-}
-
+/**
+ * Thẻ tóm tắt một khoản vừa đưa vào Hộp giao dịch nháp. Thẻ KHÔNG lưu giao dịch:
+ * việc kiểm tra và xác nhận làm ở hộp nháp (`onOpen`).
+ */
 export function DraftTransactionCard(props: {
   draft: TextDraftItem;
   wallets: Wallet[];
   categories: Category[];
-  balances: Record<string, number>;
-  busy?: boolean;
-  onConfirm: (payload: DraftConfirmPayload) => void;
-  onEdit: (draft: TextDraftItem) => void;
+  onOpen: (draftId: Id) => void;
   onDiscard: (draftId: Id) => void;
 }) {
-  const { draft, wallets, categories, balances, busy = false } = props;
+  const { draft, wallets, categories } = props;
   const isPending = draft.status === 'pending';
   const isSaved = draft.status === 'saved';
-  const isTransferCandidate = Boolean(draft.transferSuggestion);
-  const canTransfer = wallets.length >= 2;
-
-  const [mode, setMode] = useState<DraftModeChoice>(draft.kind);
-  const [fromWalletId, setFromWalletId] = useState<Id>(
-    draft.transferSuggestion?.suggestedFromWalletId ?? draft.walletId,
-  );
-  const [toWalletId, setToWalletId] = useState<Id | null>(
-    draft.transferSuggestion?.suggestedToWalletId ??
-      wallets.find((w) => w.id !== draft.walletId)?.id ??
-      null,
-  );
-  const [confirmUnusualOpen, setConfirmUnusualOpen] = useState(false);
-
-  const category = useMemo(
-    () => categories.find((c) => c.id === draft.categoryId) ?? null,
-    [categories, draft.categoryId],
-  );
-  const wallet = useMemo(
-    () => wallets.find((w) => w.id === draft.walletId) ?? null,
-    [wallets, draft.walletId],
-  );
-
-  const title =
-    mode === 'transfer'
-      ? t('capture.text.kindTransfer')
-      : draft.note || category?.name || t('category.picker.other');
-
-  const sameWalletError = mode === 'transfer' && (!toWalletId || toWalletId === fromWalletId);
-  const confirmLabel = draft.duplicateWarning
-    ? t('capture.text.confirmAnyway')
-    : t('capture.text.confirm');
-
-  const handleConfirmPress = () => {
-    if (!isPending || busy || sameWalletError) return;
-    if (draft.unusualAmount && mode !== 'transfer') {
-      setConfirmUnusualOpen(true);
-      return;
-    }
-    props.onConfirm({ draft, mode, fromWalletId, toWalletId });
-  };
+  const category = categories.find((c) => c.id === draft.categoryId) ?? null;
+  const wallet = wallets.find((w) => w.id === draft.walletId) ?? null;
 
   const statusCfg = isSaved
     ? { bg: colors.secondaryContainer, fg: colors.primaryStrong, label: t('capture.text.statusSaved'), icon: 'check-circle' as const }
@@ -86,26 +38,18 @@ export function DraftTransactionCard(props: {
   return (
     <View
       testID={`draft-card-${draft.draftId}`}
-      style={[
-        styles.card,
-        draft.status === 'discarded' && styles.cardDiscarded,
-        isSaved && styles.cardSaved,
-      ]}
+      style={[styles.card, draft.status === 'discarded' && styles.cardDiscarded, isSaved && styles.cardSaved]}
     >
       <Pressable
         accessibilityRole="button"
-        disabled={!isPending || busy}
-        onPress={() => props.onEdit(draft)}
+        disabled={!isPending}
+        onPress={() => props.onOpen(draft.draftId)}
         style={({ pressed }) => [styles.headerRow, pressed && isPending && styles.pressed]}
       >
-        <IconBadge
-          icon={mode === 'transfer' ? 'swap-horiz' : categoryIcon(category?.icon ?? 'ellipsis')}
-          color={mode === 'transfer' ? colors.transfer : mode === 'income' ? colors.income : category?.color ?? colors.muted}
-          size={40}
-        />
+        <IconBadge icon={categoryIcon(category?.icon ?? 'ellipsis')} color={category?.color ?? colors.muted} size={40} />
         <View style={{ flex: 1 }}>
           <Text style={styles.title} numberOfLines={2}>
-            {title}
+            {draft.note || category?.name || t('category.picker.other')}
           </Text>
           <View style={styles.metaRow}>
             <View style={[styles.statusPill, { backgroundColor: statusCfg.bg }]}>
@@ -118,24 +62,16 @@ export function DraftTransactionCard(props: {
           </View>
         </View>
         <View style={styles.amountCol}>
-          {mode === 'transfer' ? (
-            <Text style={[styles.transferAmount, tabular]} numberOfLines={1}>
-              {formatVnd(draft.amount)}
-            </Text>
-          ) : (
-            <AmountText kind={mode} value={draft.amount} />
-          )}
+          <AmountText kind={draft.kind} value={draft.amount} />
           {isPending ? <Icon name="chevron-right" size={18} color={colors.outline} /> : null}
         </View>
       </Pressable>
 
       <View style={styles.tagsRow}>
-        {mode !== 'transfer' ? (
-          <View style={styles.infoChip}>
-            <Icon name="label-outline" size={13} color={colors.muted} />
-            <Text style={styles.infoChipText}>{category?.name ?? t('category.picker.other')}</Text>
-          </View>
-        ) : null}
+        <View style={styles.infoChip}>
+          <Icon name="label-outline" size={13} color={colors.muted} />
+          <Text style={styles.infoChipText}>{category?.name ?? t('category.picker.other')}</Text>
+        </View>
         <View style={styles.infoChip}>
           <Icon name="account-balance-wallet" size={13} color={colors.muted} />
           <Text style={styles.infoChipText}>{wallet?.name ?? ''}</Text>
@@ -178,7 +114,7 @@ export function DraftTransactionCard(props: {
         />
       ) : null}
 
-      {isPending && draft.unusualAmount && mode !== 'transfer' ? (
+      {isPending && draft.unusualAmount ? (
         <Banner
           tone="danger"
           icon="priority-high"
@@ -191,110 +127,30 @@ export function DraftTransactionCard(props: {
         />
       ) : null}
 
-      {isPending && isTransferCandidate ? (
-        <View style={styles.transferBox} testID={`draft-transfer-${draft.draftId}`}>
-          <Text style={styles.transferPrompt}>{t('capture.text.transferPrompt')}</Text>
-          <Segmented<DraftModeChoice>
-            testID={`draft-mode-${draft.draftId}`}
-            value={mode}
-            onChange={(next) => {
-              if (next === 'transfer' && !canTransfer) return;
-              setMode(next);
-            }}
-            options={[
-              { value: 'expense', label: t('capture.text.kindExpense') },
-              { value: 'income', label: t('capture.text.kindIncome') },
-              { value: 'transfer', label: t('capture.text.kindTransfer') },
-            ]}
-          />
-          {!canTransfer ? (
-            <Text style={styles.subtleHint}>{t('capture.text.transferNeedTwoWallets')}</Text>
-          ) : null}
-          {mode === 'transfer' && canTransfer ? (
-            <View style={{ gap: 8, marginTop: 4 }}>
-              <Text style={styles.walletLabel}>{t('capture.text.transferFrom')}</Text>
-              <WalletPicker
-                wallets={wallets}
-                value={fromWalletId}
-                onChange={(id) => {
-                  setFromWalletId(id);
-                  if (toWalletId === id) {
-                    setToWalletId(wallets.find((w) => w.id !== id)?.id ?? null);
-                  }
-                }}
-                balances={balances}
-              />
-              <Text style={styles.walletLabel}>{t('capture.text.transferTo')}</Text>
-              <WalletPicker
-                wallets={wallets}
-                value={toWalletId}
-                exclude={[fromWalletId]}
-                onChange={setToWalletId}
-                balances={balances}
-              />
-              {sameWalletError ? (
-                <Text style={styles.errorInline}>{t('capture.text.transferSameWalletError')}</Text>
-              ) : null}
-            </View>
-          ) : null}
-        </View>
+      {isPending && draft.transferSuggestion ? (
+        <Banner tone="info" text={t('capture.text.transferPrompt')} />
       ) : null}
 
       {isPending ? (
         <View style={styles.actionsRow}>
           <Pressable
             accessibilityRole="button"
-            disabled={busy}
             testID={`draft-discard-${draft.draftId}`}
             onPress={() => props.onDiscard(draft.draftId)}
-            style={({ pressed }) => [styles.actionBtn, styles.discardBtn, pressed && styles.pressed, busy && styles.disabled]}
+            style={({ pressed }) => [styles.actionBtn, styles.discardBtn, pressed && styles.pressed]}
           >
             <Text style={styles.discardText}>{t('capture.text.discard')}</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            disabled={busy}
-            testID={`draft-edit-${draft.draftId}`}
-            onPress={() => props.onEdit(draft)}
-            style={({ pressed }) => [styles.actionBtn, styles.editBtn, pressed && styles.pressed, busy && styles.disabled]}
+            testID={`draft-open-${draft.draftId}`}
+            onPress={() => props.onOpen(draft.draftId)}
+            style={({ pressed }) => [styles.actionBtn, styles.confirmBtn, pressed && styles.pressed]}
           >
-            <Text style={styles.editText}>{t('capture.text.edit')}</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy || sameWalletError}
-            testID={`draft-confirm-${draft.draftId}`}
-            onPress={handleConfirmPress}
-            style={({ pressed }) => [
-              styles.actionBtn,
-              styles.confirmBtn,
-              pressed && styles.pressed,
-              (busy || sameWalletError) && styles.disabled,
-            ]}
-          >
-            <Text style={styles.confirmText}>{confirmLabel}</Text>
+            <Text style={styles.confirmText}>{t('draft.open')}</Text>
           </Pressable>
         </View>
       ) : null}
-
-      <ConfirmDialog
-        visible={confirmUnusualOpen}
-        title={t('capture.text.unusualConfirmTitle')}
-        body={tf('capture.text.unusualConfirmBody', {
-          amount: formatVnd(draft.amount),
-          ratio: draft.unusualAmount?.ratio ?? 0,
-          avg: formatVnd(draft.unusualAmount?.avgAmount ?? 0),
-          category: category?.name ?? t('category.picker.other'),
-        })}
-        confirmLabel={t('capture.text.unusualConfirmAction')}
-        cancelLabel={t('common.cancel')}
-        destructive
-        onCancel={() => setConfirmUnusualOpen(false)}
-        onConfirm={() => {
-          setConfirmUnusualOpen(false);
-          props.onConfirm({ draft, mode, fromWalletId, toWalletId });
-        }}
-      />
     </View>
   );
 }
@@ -354,11 +210,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 2,
   },
-  transferAmount: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.transfer,
-  },
   tagsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -382,29 +233,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.muted,
   },
-  transferBox: {
-    gap: 8,
-    padding: 10,
-    borderRadius: 12,
-    backgroundColor: colors.surfaceContainerLow,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.surfaceContainerHigh,
-  },
-  transferPrompt: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: colors.onSurface,
-  },
-  walletLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.muted,
-  },
-  errorInline: {
-    fontSize: 12,
-    color: colors.danger,
-    fontWeight: '600',
-  },
   actionsRow: {
     flexDirection: 'row',
     gap: 8,
@@ -421,12 +249,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceContainer,
     paddingHorizontal: 12,
   },
-  editBtn: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 12,
-  },
   confirmBtn: {
     flex: 1,
     backgroundColor: colors.primary,
@@ -436,16 +258,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.secondary,
   },
-  editText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.onSurface,
-  },
   confirmText: {
     fontSize: 13,
     fontWeight: '700',
     color: colors.onPrimary,
   },
   pressed: { opacity: 0.85 },
-  disabled: { opacity: 0.45 },
 });

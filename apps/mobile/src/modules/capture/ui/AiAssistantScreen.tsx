@@ -1,4 +1,4 @@
-import { useNavigation, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -14,24 +14,24 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatDate } from '@/core/date';
 import { t, tf } from '@/core/i18n/vi';
-import type { Id, IsoDate, Result } from '@/core/types';
+import type { Id, IsoDate } from '@/core/types';
 import type { Category } from '@/modules/transactions';
 import type { Wallet } from '@/modules/wallets';
 import { notifyDataChanged } from '@/shared/dataEvents';
 import { useLoad } from '@/shared/hooks';
 import { Icon } from '@/shared/Icon';
 import { colors, shadow, sizes, space } from '@/shared/theme';
-import { Async, Banner, Button, ConfirmDialog, useSnackbar } from '@/shared/ui';
+import { Async, Banner, Button, useSnackbar } from '@/shared/ui';
 import {
   TEXT_ENTRY_MAX_LENGTH,
   type CategoryAverageStats,
+  type ChatInboxPort,
   type ClarificationSession,
   type TextCaptureService,
   type TextDraftItem,
   type TextExistingCandidate,
 } from '../types';
-import { DraftEditSheet, type DraftEditSaveActions } from './DraftEditSheet';
-import { DraftTransactionCard, type DraftConfirmPayload } from './DraftTransactionCard';
+import { DraftTransactionCard } from './DraftTransactionCard';
 
 export interface AiConnectivityPort {
   isOnline(): boolean;
@@ -43,11 +43,12 @@ export interface AiAssistantContextData {
   wallets: Wallet[];
   defaultWalletId: Id | null;
   categories: Category[];
-  balances: Record<string, number>;
 }
 
-export interface AiAssistantUi extends DraftEditSaveActions {
+export interface AiAssistantUi {
   textCapture: TextCaptureService;
+  /** Mọi khoản đọc được đều vào đây; màn chat không tự tạo giao dịch. */
+  inbox: ChatInboxPort;
   connectivity: AiConnectivityPort;
   loadContext(): Promise<AiAssistantContextData>;
   loadExistingCandidates(anchor: IsoDate): Promise<TextExistingCandidate[]>;
@@ -72,7 +73,6 @@ interface ChatMessage {
 export function AiAssistantScreen(props: { ui: AiAssistantUi }) {
   const { ui } = props;
   const router = useRouter();
-  const nav = useNavigation();
   const insets = useSafeAreaInsets();
   const snackbar = useSnackbar();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -83,12 +83,8 @@ export function AiAssistantScreen(props: { ui: AiAssistantUi }) {
   const [inputText, setInputText] = useState('');
   const [inputError, setInputError] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
-  const [busyDraftId, setBusyDraftId] = useState<Id | null>(null);
-  const [batchBusyMsgId, setBatchBusyMsgId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [clarificationSession, setClarificationSession] = useState<ClarificationSession | null>(null);
-  const [editingDraft, setEditingDraft] = useState<{ messageId: string; draft: TextDraftItem } | null>(null);
-  const [exitPending, setExitPending] = useState<{ dispatch: () => void } | null>(null);
 
   useEffect(() => {
     const unsub = ui.connectivity.subscribe(setOnline);
@@ -96,39 +92,33 @@ export function AiAssistantScreen(props: { ui: AiAssistantUi }) {
     return unsub;
   }, [ui.connectivity]);
 
-  const pendingDrafts = useMemo(
-    () => messages.flatMap((m) => (m.drafts ?? []).filter((d) => d.status === 'pending')),
-    [messages],
+  // Trạng thái thẻ lấy từ hộp nháp: người dùng xác nhận, sửa hoặc bỏ ở đó, quay lại chat là thấy đúng.
+  const draftIds = useMemo(() => messages.flatMap((m) => (m.drafts ?? []).map((d) => d.draftId)), [messages]);
+  const { state: inboxState } = useLoad(() => ui.inbox.snapshots(draftIds), [draftIds]);
+  const snapshots = useMemo(
+    () => new Map((inboxState.status === 'ready' ? inboxState.data : []).map((s) => [s.draftId, s])),
+    [inboxState],
   );
-  const pendingCountRef = useRef(0);
-  pendingCountRef.current = pendingDrafts.length;
-
-  useEffect(() => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const unsub = (nav as any).addListener('beforeRemove', (e: { preventDefault: () => void; data: { action: unknown } }) => {
-      if (pendingCountRef.current === 0) return;
-      e.preventDefault();
-      setExitPending({ dispatch: () => nav.dispatch(e.data.action as never) });
-    });
-    return unsub;
-  }, [nav]);
+  const current = (d: TextDraftItem): TextDraftItem => {
+    const snap = snapshots.get(d.draftId);
+    if (!snap) return d;
+    return {
+      ...d,
+      status: snap.status,
+      kind: snap.kind,
+      amount: snap.amount,
+      occurredOn: snap.occurredOn,
+      walletId: snap.walletId ?? d.walletId,
+      categoryId: snap.categoryId ?? d.categoryId,
+      note: snap.note,
+    };
+  };
+  const pendingDrafts = messages.flatMap((m) => (m.drafts ?? []).map(current).filter((d) => d.status === 'pending'));
 
   useEffect(() => {
     const timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
     return () => clearTimeout(timer);
   }, [messages.length, analyzing]);
-
-  const updateDraftInMessages = (messageId: string, draftId: Id, patch: (prev: TextDraftItem) => TextDraftItem) => {
-    setMessages((prev) =>
-      prev.map((m) => {
-        if (m.id !== messageId || !m.drafts) return m;
-        return {
-          ...m,
-          drafts: m.drafts.map((d) => (d.draftId === draftId ? patch(d) : d)),
-        };
-      }),
-    );
-  };
 
   const trimmedLen = [...inputText.trim()].length;
   const rawLen = [...inputText].length;
@@ -185,6 +175,12 @@ export function AiAssistantScreen(props: { ui: AiAssistantUi }) {
       setClarificationSession(outcome.nextClarificationSession);
 
       if (outcome.kind === 'drafts') {
+        const added = await ui.inbox.add(outcome.drafts);
+        if (!added.ok) {
+          setMessages((prev) => [...prev, { id: ui.newId(), role: 'assistant', text: added.error.message }]);
+          return;
+        }
+        notifyDataChanged();
         setMessages((prev) => [
           ...prev,
           {
@@ -216,92 +212,17 @@ export function AiAssistantScreen(props: { ui: AiAssistantUi }) {
     }
   };
 
-  const handleConfirmSingle = async (messageId: string, payload: DraftConfirmPayload) => {
-    const { draft, mode, fromWalletId, toWalletId } = payload;
-    if (busyDraftId || draft.status !== 'pending') return;
-    setBusyDraftId(draft.draftId);
-    try {
-      let res: Result<unknown>;
-      if (mode === 'transfer') {
-        res = await ui.saveTransfer({
-          id: draft.transactionId,
-          fromWalletId,
-          toWalletId,
-          amount: draft.amount,
-          occurredOn: draft.occurredOn,
-          note: draft.note,
-        });
-      } else {
-        res = await ui.saveTransaction({
-          id: draft.transactionId,
-          kind: mode,
-          amount: draft.amount,
-          categoryId: draft.categoryId,
-          walletId: draft.walletId,
-          occurredOn: draft.occurredOn,
-          note: draft.note,
-        });
-      }
-      if (!res.ok) {
-        snackbar.show({ message: res.error.message });
-        return;
-      }
-      notifyDataChanged();
-      updateDraftInMessages(messageId, draft.draftId, (prev) => ({ ...prev, kind: mode === 'transfer' ? prev.kind : mode, status: 'saved' }));
-      snackbar.show({
-        message: mode === 'transfer' ? t('capture.text.transferSavedSuccess') : t('capture.text.savedSuccess'),
-      });
-    } catch {
-      snackbar.show({ message: t('capture.text.saveError') });
-    } finally {
-      setBusyDraftId(null);
+  const handleDiscard = async (draftId: Id) => {
+    const res = await ui.inbox.discard(draftId);
+    if (!res.ok) {
+      snackbar.show({ message: res.error.message });
+      return;
     }
+    notifyDataChanged();
   };
 
-  const handleConfirmAll = async (messageId: string, drafts: TextDraftItem[]) => {
-    if (batchBusyMsgId || busyDraftId) return;
-    setBatchBusyMsgId(messageId);
-    let savedCount = 0;
-    let skippedCount = 0;
-    try {
-      for (const draft of drafts) {
-        if (draft.status !== 'pending') continue;
-        // Giữ nguyên yêu cầu xác nhận riêng cho thẻ nghi chuyển ví (Q6) hoặc số tiền bất thường (Q7).
-        if (draft.transferSuggestion || draft.unusualAmount) {
-          skippedCount += 1;
-          continue;
-        }
-        const res = await ui.saveTransaction({
-          id: draft.transactionId,
-          kind: draft.kind,
-          amount: draft.amount,
-          categoryId: draft.categoryId,
-          walletId: draft.walletId,
-          occurredOn: draft.occurredOn,
-          note: draft.note,
-        });
-        if (res.ok) {
-          savedCount += 1;
-          updateDraftInMessages(messageId, draft.draftId, (prev) => ({ ...prev, status: 'saved' }));
-        } else {
-          skippedCount += 1;
-        }
-      }
-      if (savedCount > 0) notifyDataChanged();
-      snackbar.show({
-        message:
-          skippedCount > 0
-            ? tf('capture.text.batchSavedPartial', { saved: savedCount, skipped: skippedCount })
-            : tf('capture.text.batchSavedAll', { count: savedCount }),
-      });
-    } finally {
-      setBatchBusyMsgId(null);
-    }
-  };
-
-  const handleDiscard = (messageId: string, draftId: Id) => {
-    updateDraftInMessages(messageId, draftId, (prev) => ({ ...prev, status: 'discarded' }));
-  };
+  const openDraft = (draftId: Id) =>
+    router.push({ pathname: '/drafts/[id]', params: { id: draftId } } as never);
 
   return (
     <Async state={state} onRetry={reload} errorMessage={t('common.loadError')} skeletonLines={6}>
@@ -351,7 +272,6 @@ export function AiAssistantScreen(props: { ui: AiAssistantUi }) {
                   </View>
                 );
               }
-              const pendingInMsg = (msg.drafts ?? []).filter((d) => d.status === 'pending');
               return (
                 <View key={msg.id} style={styles.assistantBlock}>
                   <View style={styles.assistantBubble}>
@@ -371,25 +291,19 @@ export function AiAssistantScreen(props: { ui: AiAssistantUi }) {
                       {msg.drafts.map((draft) => (
                         <DraftTransactionCard
                           key={draft.draftId}
-                          draft={draft}
+                          draft={current(draft)}
                           wallets={ctx.wallets}
                           categories={ctx.categories}
-                          balances={ctx.balances}
-                          busy={busyDraftId === draft.draftId || batchBusyMsgId === msg.id}
-                          onConfirm={(payload) => void handleConfirmSingle(msg.id, payload)}
-                          onEdit={(d) => setEditingDraft({ messageId: msg.id, draft: d })}
-                          onDiscard={(id) => handleDiscard(msg.id, id)}
+                          onOpen={openDraft}
+                          onDiscard={(id) => void handleDiscard(id)}
                         />
                       ))}
-
-                      {pendingInMsg.length >= 2 ? (
-                        <Button
-                          testID={`draft-confirm-all-${msg.id}`}
-                          label={tf('capture.text.confirmAll', { count: pendingInMsg.length })}
-                          disabled={batchBusyMsgId !== null || busyDraftId !== null}
-                          onPress={() => void handleConfirmAll(msg.id, msg.drafts ?? [])}
-                        />
-                      ) : null}
+                      <Button
+                        testID={`draft-inbox-${msg.id}`}
+                        variant="secondary"
+                        label={t('draft.openInbox')}
+                        onPress={() => router.push('/drafts' as never)}
+                      />
                     </View>
                   ) : null}
                 </View>
@@ -464,36 +378,6 @@ export function AiAssistantScreen(props: { ui: AiAssistantUi }) {
               )}
             </View>
           </View>
-
-          <DraftEditSheet
-            draft={editingDraft?.draft ?? null}
-            wallets={ctx.wallets}
-            categories={ctx.categories}
-            balances={ctx.balances}
-            today={ui.today()}
-            actions={ui}
-            onClose={() => setEditingDraft(null)}
-            onSaved={(updated) => {
-              if (!editingDraft) return;
-              updateDraftInMessages(editingDraft.messageId, updated.draftId, () => updated);
-            }}
-          />
-
-          <ConfirmDialog
-            visible={exitPending !== null}
-            title={t('capture.text.exitConfirmTitle')}
-            body={tf('capture.text.exitConfirmBody', { count: pendingDrafts.length })}
-            confirmLabel={t('capture.text.exitLeave')}
-            cancelLabel={t('capture.text.exitStay')}
-            destructive
-            onCancel={() => setExitPending(null)}
-            onConfirm={() => {
-              const next = exitPending;
-              pendingCountRef.current = 0;
-              setExitPending(null);
-              next?.dispatch();
-            }}
-          />
         </KeyboardAvoidingView>
       )}
     </Async>

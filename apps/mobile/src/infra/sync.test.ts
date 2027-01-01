@@ -413,6 +413,10 @@ async function seedAllTablesOffline(db: TestDb, ts: string): Promise<void> {
     "INSERT INTO goal_contributions (id, goal_id, kind, amount, contributed_on, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     ['gc1', 'g1', 'deposit', 1_000_000, '2026-11-26', 'Lần 1', ts, ts],
   );
+  await db.runAsync(
+    "INSERT INTO drafts (id, transaction_id, status, origin, kind, amount, occurred_on, image_uri, created_at, updated_at) VALUES ('dr1', 'tx_dr1', 'pending', 'receipt', 'expense', 45000, '2026-11-26', 'file:///anh.jpg', ?, ?)",
+    [ts, ts],
+  );
 }
 
 test('SYNC-01: chưa đăng nhập trả về unauthenticated và giữ nguyên dirty rows', async () => {
@@ -464,7 +468,7 @@ test('SYNC-02: tạo dữ liệu offline -> đăng nhập claim -> push -> thi�
   const pushRes = await syncA.syncNow();
   assert.equal(pushRes.ok, true);
   if (pushRes.ok) {
-    assert.equal(pushRes.pushed, 16 + 9);
+    assert.equal(pushRes.pushed, 16 + 10);
   }
   assert.equal(syncEventsA.length, 1);
 
@@ -1615,4 +1619,62 @@ test('SYNC-WD-03: giao dịch chưa đẩy trên thiết bị khác giữ lại 
   assert.equal(cloudWallet(), true);
   await a.run();
   assert.ok(await wallet(a.db));
+});
+
+/** Máy chủ chưa chạy 0007_drafts.sql: đọc bảng drafts trả PGRST205. */
+class NoDraftsBackend extends FakeSupabaseBackend {
+  override from(table: string) {
+    this.failWith =
+      table === 'drafts'
+        ? { onOp: 'select', error: { code: 'PGRST205', message: "Could not find the table 'public.drafts' in the schema cache" } }
+        : null;
+    return super.from(table);
+  }
+}
+
+async function signedInDevice(backend: SyncSupabaseClient, clock: ReturnType<typeof createStepClock>) {
+  const db = await openMigratedMemoryDb();
+  await seedAllTablesOffline(db, clock.now());
+  const auth = createAuthService({ supabase: createFakeAuthClient('user-1'), db, clock });
+  assert.equal((await auth.signInWithEmail('user1@example.com', '123456')).ok, true);
+  const sync = createSyncService({ db, supabase: backend, getSession: () => auth.getSession(), clock });
+  return { db, sync };
+}
+
+test('SYNC-DRF-01: máy chủ chưa có bảng drafts thì các bảng khác vẫn đồng bộ, nháp giữ lại để đẩy sau', async () => {
+  const clock = createStepClock('2026-11-26T10:00:00.000Z');
+  const missing = new NoDraftsBackend();
+  const a = await signedInDevice(missing, clock);
+  clock.advanceMs(1000);
+  const res = await a.sync.syncNow();
+  assert.equal(res.ok, true, JSON.stringify(res));
+  assert.equal(missing.upsertCalls.some((c) => c.table === 'transactions'), true);
+  assert.equal(missing.upsertCalls.some((c) => c.table === 'drafts'), false);
+  assert.equal((await a.db.getFirstAsync<{ dirty: number }>("SELECT dirty FROM drafts WHERE id = 'dr1'"))!.dirty, 1);
+  assert.equal((await a.sync.getStatus()).pendingCount, 0);
+
+  const ready = new FakeSupabaseBackend();
+  const later = createSyncService({ db: a.db, supabase: ready, getSession: async () => ({ userId: 'user-1' }), clock });
+  clock.advanceMs(1000);
+  assert.equal((await later.syncNow()).ok, true);
+  assert.equal(ready.tables.get('drafts')!.length, 1);
+});
+
+test('SYNC-DRF-02: đẩy bản nháp không kèm đường dẫn ảnh, kéo về không xóa ảnh trên máy', async () => {
+  const clock = createStepClock('2026-11-26T10:00:00.000Z');
+  const backend = new FakeSupabaseBackend();
+  const a = await signedInDevice(backend, clock);
+  clock.advanceMs(1000);
+  assert.equal((await a.sync.syncNow()).ok, true);
+  const remote = backend.tables.get('drafts')![0];
+  assert.equal('image_uri' in remote, false);
+
+  clock.advanceMs(5000);
+  backend.serverClock.advanceMs(5000);
+  Object.assign(remote, { note: 'sửa ở máy khác', updated_at: clock.now(), server_updated_at: backend.serverClock.now() });
+  assert.equal((await a.sync.syncNow()).ok, true);
+  const local = await a.db.getFirstAsync<{ note: string; image_uri: string }>(
+    "SELECT note, image_uri FROM drafts WHERE id = 'dr1'",
+  );
+  assert.deepEqual({ ...local }, { note: 'sửa ở máy khác', image_uri: 'file:///anh.jpg' });
 });

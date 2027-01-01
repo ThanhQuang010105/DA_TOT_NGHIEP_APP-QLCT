@@ -87,7 +87,7 @@ const CLEANUP_TABLES_REVERSE = [
 async function main(): Promise<void> {
   const config = getSupabaseConfig();
   console.log(`[verify] Target Supabase: ${config.url}`);
-  assert.equal(REALTIME_SYNC_TABLES.length, 11);
+  assert.equal(REALTIME_SYNC_TABLES.length, 12);
   assert.ok(REALTIME_SYNC_TABLES.includes('sync_tombstones'));
 
   // 1. Device A: open migrated in-memory SQLite and create offline data BEFORE login
@@ -538,7 +538,7 @@ async function main(): Promise<void> {
       `[verify] Clock-skew (+2h) & last_server_cursor progression verified (${cursorA1.value} -> ${cursorAfterSkew2.value})`,
     );
 
-    // 4d. Verify live Supabase Realtime subscription across all 11 REALTIME_SYNC_TABLES (including sync_tombstones!)
+    // 4d. Verify live Supabase Realtime subscription across all 12 REALTIME_SYNC_TABLES (including sync_tombstones!)
     const subscribedTables: string[] = [];
     const receivedRealtimeTables = new Set<string>();
     let sawSubscribed = false;
@@ -630,7 +630,8 @@ async function main(): Promise<void> {
     });
     await rtDone;
     assert.equal(sawSubscribed, true, 'Realtime channel must reach SUBSCRIBED');
-    assert.deepEqual(subscribedTables, [...REALTIME_SYNC_TABLES]);
+    // Bảng tùy chọn nghe ở kênh riêng nên chỉ so tập bảng, không so thứ tự.
+    assert.deepEqual([...subscribedTables].sort(), [...REALTIME_SYNC_TABLES].sort());
     assert.equal(onRemoteChangeFired, true);
     assert.ok(
       receivedRealtimeTables.has('sync_tombstones'),
@@ -642,7 +643,7 @@ async function main(): Promise<void> {
     assert.equal((await dbB.getAllAsync('SELECT * FROM sync_tombstones')).length, 0);
     await supabaseB.realtime.disconnect();
     console.log(
-      `[verify] Live Supabase Realtime 11-table verified (SUBSCRIBED, events=[${[...receivedRealtimeTables].join(',')}])`,
+      `[verify] Live Supabase Realtime 12-table verified (SUBSCRIBED, events=[${[...receivedRealtimeTables].join(',')}])`,
     );
 
     // 4d-bis. Live Supabase Storage bucket `receipts` (0004_receipt_storage.sql): upload + signed URL + cross-account RLS

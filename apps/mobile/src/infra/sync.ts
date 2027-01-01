@@ -10,7 +10,7 @@ const PUSH_BATCH_SIZE = 200;
 const SERVER_CURSOR_OVERLAP_MS = 1000;
 
 /**
- * Thứ tự topo cha-trước cho cả 10 bảng đồng bộ.
+ * Thứ tự topo cha-trước cho cả 11 bảng đồng bộ (`drafts` cuối cùng: không có khóa ngoại).
  * `categories` phải trước `transactions` (trigger `trg_tx_category_kind_ins/upd`),
  * `wallets` & `recurring_rules` trước `transactions`, `budgets` trước `budget_alerts`, `goals` trước `goal_contributions`.
  */
@@ -25,7 +25,11 @@ export const SYNC_TABLES_TOPOLOGICAL = [
   'budget_alerts',
   'goals',
   'goal_contributions',
+  'drafts',
 ] as const;
+
+/** Bảng có thể chưa được tạo trên Supabase (chưa chạy 0007_drafts.sql): thiếu thì bỏ qua, không làm hỏng đồng bộ. */
+export const OPTIONAL_SYNC_TABLES: readonly string[] = ['drafts'];
 
 export type SyncTableName = (typeof SYNC_TABLES_TOPOLOGICAL)[number];
 
@@ -125,6 +129,17 @@ const TABLE_SPECS: Record<SyncTableName, TableSpec> = {
     pkColumns: ['id'],
     onConflict: 'user_id,id',
     syncedColumns: ['user_id', 'id', 'goal_id', 'kind', 'amount', 'contributed_on', 'note', 'created_at', 'updated_at', 'deleted_at'],
+  },
+  drafts: {
+    name: 'drafts',
+    pkColumns: ['id'],
+    onConflict: 'user_id,id',
+    // Không có `image_uri`: đường dẫn ảnh chỉ có nghĩa trên máy đã chụp.
+    syncedColumns: [
+      'user_id', 'id', 'transaction_id', 'status', 'origin', 'kind', 'amount', 'occurred_on', 'wallet_id',
+      'category_id', 'note', 'transfer_suspected', 'transfer_from_wallet_id', 'transfer_to_wallet_id',
+      'low_confidence', 'created_at', 'updated_at',
+    ],
   },
 };
 
@@ -357,9 +372,11 @@ const PARENT_REFS: Partial<Record<SyncTableName, readonly ParentRefSpec[]>> = {
 
 class SyncStageError extends Error {
   readonly kind: 'offline' | 'unauthenticated' | 'error';
-  constructor(kind: 'offline' | 'unauthenticated' | 'error', message: string) {
+  readonly code: string | undefined;
+  constructor(kind: 'offline' | 'unauthenticated' | 'error', message: string, code?: string) {
     super(message);
     this.kind = kind;
+    this.code = code;
   }
 }
 
@@ -368,8 +385,11 @@ function toStageError(err: unknown): SyncStageError {
   const msg = getErrorMessage(err);
   if (isNetworkFailure(err)) return new SyncStageError('offline', msg);
   if (isAuthFailure(err)) return new SyncStageError('unauthenticated', msg);
-  return new SyncStageError('error', msg);
+  return new SyncStageError('error', msg, (err as SupabaseQueryErrorLike | null)?.code);
 }
+
+/** PostgREST / Postgres báo bảng chưa tồn tại. */
+const isMissingTable = (err: SyncStageError): boolean => err.code === 'PGRST205' || err.code === '42P01';
 
 function parseTombstonePk(table: TombstoneTableName, rowId: string): Record<string, string> {
   if (table === 'transaction_tags') {
@@ -447,6 +467,8 @@ export function createSyncService(deps: SyncServiceDeps): SyncService {
   let resolveTrailing: ((result: SyncResult) => void) | null = null;
   let lastKnownState: Exclude<SyncState, 'syncing'> = 'idle';
   let lastError: string | null = null;
+  /** Bảng tùy chọn mà máy chủ chưa có, theo lượt đồng bộ gần nhất. */
+  let missingTables = new Set<SyncTableName>();
   const listeners = new Set<(status: SyncStatus) => void>();
 
   async function readSyncState(key: string): Promise<string | null> {
@@ -470,6 +492,7 @@ export function createSyncService(deps: SyncServiceDeps): SyncService {
     const whereClause = userId ? '(user_id = ? OR user_id IS NULL) AND dirty = 1' : 'dirty = 1';
     const params = userId ? [userId] : [];
     for (const table of SYNC_TABLES_TOPOLOGICAL) {
+      if (missingTables.has(table)) continue;
       const row = await db.getFirstAsync<{ n: number }>(
         `SELECT COUNT(*) AS n FROM ${table} WHERE ${whereClause}`,
         params,
@@ -1407,7 +1430,7 @@ export function createSyncService(deps: SyncServiceDeps): SyncService {
     let pulled = 0;
 
     try {
-      // 1. Lấy con trỏ thời gian máy chủ và tải toàn bộ 10 bảng + sync_tombstones trước khi sửa SQLite.
+      // 1. Lấy con trỏ thời gian máy chủ và tải toàn bộ các bảng + sync_tombstones trước khi sửa SQLite.
       const lastServerCursor = await readSyncState(LAST_SERVER_CURSOR_KEY);
       const serverCursorBeforePull = await fetchServerSyncCursor();
       let maxObservedServerUpdatedAt: string | null = null;
@@ -1426,8 +1449,17 @@ export function createSyncService(deps: SyncServiceDeps): SyncService {
         }
       };
 
+      const missing = new Set<SyncTableName>();
       for (const table of SYNC_TABLES_TOPOLOGICAL) {
-        const remoteRows = await fetchRemoteRowsByServerCursor(table, userId, lastServerCursor);
+        let remoteRows: Record<string, unknown>[];
+        try {
+          remoteRows = await fetchRemoteRowsByServerCursor(table, userId, lastServerCursor);
+        } catch (e) {
+          const err = toStageError(e);
+          if (!OPTIONAL_SYNC_TABLES.includes(table) || !isMissingTable(err)) throw err;
+          missing.add(table);
+          continue;
+        }
         fetchedByTable.set(table, remoteRows);
         for (const row of remoteRows) {
           trackServerTs(row);
@@ -1448,6 +1480,8 @@ export function createSyncService(deps: SyncServiceDeps): SyncService {
           }
         }
       }
+
+      missingTables = missing;
 
       const remoteTombstones = await fetchRemoteRowsByServerCursor('sync_tombstones', userId, lastServerCursor);
       for (const tomb of remoteTombstones) {
@@ -1496,6 +1530,7 @@ export function createSyncService(deps: SyncServiceDeps): SyncService {
       pushed += await pushTombstones(userId);
       const healedParents = new Set<string>();
       for (const table of SYNC_TABLES_TOPOLOGICAL) {
+        if (missingTables.has(table)) continue;
         pushed += await pushDirtyTable(TABLE_SPECS[table], userId, syncTimestamp, healedParents);
       }
 

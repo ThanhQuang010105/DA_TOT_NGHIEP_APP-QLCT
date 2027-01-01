@@ -69,6 +69,7 @@ export type {
   TransferPatch,
   TransferService,
   TransferServiceDeps,
+  TransactionInboxPort,
   UpdateTransferInput,
   WalletBalance,
 } from './types';

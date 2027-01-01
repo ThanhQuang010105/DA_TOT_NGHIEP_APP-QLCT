@@ -66,6 +66,29 @@ export interface CreateTransactionInput {
 }
 export type UpdateTransactionInput = Omit<CreateTransactionInput, 'id' | 'source'>;
 
+/**
+ * Cổng Hộp giao dịch nháp cho biểu mẫu: kết quả quét ảnh được giữ ở đó cho tới khi người dùng lưu.
+ * Cài đặt ở `config` để `transactions` không phụ thuộc `drafts`.
+ */
+export interface TransactionInboxPort {
+  /** Giữ một khoản; trả id bản nháp, hoặc `null` nếu không giữ được. */
+  hold(input: {
+    transactionId: Id;
+    kind: 'expense' | 'income';
+    amount: number;
+    occurredOn: IsoDate;
+    walletId: Id | null;
+    categoryId: Id | null;
+    note: string | null;
+    lowConfidence: boolean;
+    imageUri: string | null;
+  }): Promise<Id | null>;
+  /** Giao dịch đã lưu từ biểu mẫu. */
+  settle(draftId: Id): Promise<void>;
+  /** Bản giữ bị thay bằng lần quét khác. */
+  discard(draftId: Id): Promise<void>;
+}
+
 /** Dữ liệu nháp từ màn hình quét ảnh đẩy vào TransactionForm để người dùng kiểm duyệt 1 chạm. */
 export interface TransactionImageDraft {
   kind: 'expense' | 'income';
@@ -491,6 +514,7 @@ export interface TransactionUi {
   wallets: WalletsApi & { getDefaultWalletId(): Promise<Id | null> };
   receipts?: TransactionReceiptPort;
   dedup?: TransactionDuplicatePort;
+  inbox?: TransactionInboxPort;
   newId: () => Id;
   today: () => IsoDate;
 }

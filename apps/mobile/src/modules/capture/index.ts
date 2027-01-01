@@ -10,6 +10,8 @@ export {
   type CaptureService,
   type CaptureServiceDeps,
   type CaptureSource,
+  type ChatDraftSnapshot,
+  type ChatInboxPort,
   type CategoryAverageStats,
   type ClarificationSession,
   type ClarificationTurn,

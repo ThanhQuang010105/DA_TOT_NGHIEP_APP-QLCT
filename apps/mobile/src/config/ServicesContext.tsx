@@ -5,7 +5,9 @@ import { ensurePermission } from '@/infra/notifications';
 import { createReceiptImagePicker } from '@/infra/receiptImage';
 import type { BudgetUi } from '@/modules/budgets/ui';
 import { findBestDuplicateMatch, planDuplicateMerge } from '@/modules/capture';
+import { vnd } from '@/core/types';
 import type { AiAssistantUi, ReceiptCaptureUi } from '@/modules/capture/ui';
+import type { DraftsUi } from '@/modules/drafts';
 import type { GoalUi } from '@/modules/goals/ui';
 import type { RecurringUi } from '@/modules/recurring/ui';
 import type { ReportUi } from '@/modules/reports/ui';
@@ -37,6 +39,14 @@ export function useTransactionUi(): TransactionUi {
       balances: s.balances,
       wallets: s.wallets,
       receipts: s.receiptStorage,
+      inbox: {
+        async hold(input) {
+          const r = await s.drafts.add({ ...input, id: s.ids.next(), origin: 'receipt', amount: vnd(input.amount) });
+          return r.ok ? r.value.id : null;
+        },
+        settle: (id) => s.drafts.close(id),
+        discard: (id) => s.drafts.discard(id),
+      },
       dedup: {
         async findDuplicate(input) {
           const from = addDays(input.occurredOn, -1);
@@ -148,6 +158,23 @@ export function useReportUi(): ReportUi {
   return useMemo(() => ({ reports: s.reports, today: () => s.clock.today() }), [s]);
 }
 
+export function useDraftsUi(): DraftsUi {
+  const s = useServices();
+  return useMemo(
+    () => ({
+      drafts: s.drafts,
+      categoriesOf: (kind) => s.transactionsApi.listCategories(kind),
+      activeWallets: () => s.wallets.listActiveWallets(),
+      async balances() {
+        const summary = await s.balances.getWalletBalances();
+        return Object.fromEntries(summary.items.map((item) => [item.walletId, item.balance]));
+      },
+      today: () => s.clock.today(),
+    }),
+    [s],
+  );
+}
+
 export function useCaptureUi(): ReceiptCaptureUi {
   const s = useServices();
   return useMemo(
@@ -165,21 +192,53 @@ export function useTextAssistantUi(): AiAssistantUi {
     () => ({
       textCapture: s.textCapture,
       connectivity: s.connectivity,
+      inbox: {
+        async add(drafts) {
+          for (const d of drafts) {
+            const r = await s.drafts.add({
+              id: d.draftId,
+              transactionId: d.transactionId,
+              origin: 'chat',
+              kind: d.kind,
+              amount: d.amount,
+              occurredOn: d.occurredOn,
+              walletId: d.walletId || null,
+              categoryId: d.categoryId,
+              note: d.note,
+              transfer: d.transferSuggestion
+                ? {
+                    fromWalletId: d.transferSuggestion.suggestedFromWalletId,
+                    toWalletId: d.transferSuggestion.suggestedToWalletId,
+                  }
+                : null,
+              lowConfidence: d.lowConfidence || d.usedFallback,
+            });
+            if (!r.ok) return r;
+          }
+          return { ok: true, value: undefined };
+        },
+        async snapshots(ids) {
+          const found = await Promise.all(ids.map((id) => s.drafts.get(id)));
+          return found.flatMap((r) => {
+            if (!r.ok) return [];
+            const { id, status, kind, amount, occurredOn, walletId, categoryId, note } = r.value;
+            const shown = status === 'pending' ? 'pending' : status === 'confirmed' ? 'saved' : 'discarded';
+            return [{ draftId: id, status: shown, kind, amount, occurredOn, walletId, categoryId, note }];
+          });
+        },
+        discard: (id) => s.drafts.reject(id),
+      },
       async loadContext() {
-        const [wallets, defaultWalletId, expCats, incCats, balSummary] = await Promise.all([
+        const [wallets, defaultWalletId, expCats, incCats] = await Promise.all([
           s.wallets.listActiveWallets(),
           s.wallets.getDefaultWalletId(),
           s.categories.list('expense'),
           s.categories.list('income'),
-          s.balances.getWalletBalances(),
         ]);
-        const balances: Record<string, number> = {};
-        for (const item of balSummary.items) balances[item.walletId] = item.balance;
         return {
           wallets,
           defaultWalletId,
           categories: [...expCats, ...incCats],
-          balances,
         };
       },
       async loadExistingCandidates(anchor) {
@@ -203,27 +262,6 @@ export function useTextAssistantUi(): AiAssistantUi {
         );
         return Object.fromEntries(entries);
       },
-      saveTransaction: (input) =>
-        s.transactions.create({
-          id: input.id,
-          kind: input.kind,
-          amount: input.amount,
-          categoryId: input.categoryId,
-          walletId: input.walletId,
-          occurredOn: input.occurredOn,
-          note: input.note,
-          tagNames: [],
-          source: 'chat',
-        }),
-      saveTransfer: (input) =>
-        s.transfers.create({
-          id: input.id,
-          fromWalletId: input.fromWalletId,
-          toWalletId: input.toWalletId,
-          amount: input.amount,
-          occurredOn: input.occurredOn,
-          note: input.note,
-        }),
       today: () => s.clock.today(),
       newId: () => s.ids.next(),
     }),

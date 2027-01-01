@@ -326,6 +326,25 @@ export type TextAnalyzeOutcome =
       nextClarificationSession: ClarificationSession | null;
     };
 
+/** Trạng thái hiện tại của một khoản đã đưa vào Hộp giao dịch nháp (người dùng có thể đã sửa ở đó). */
+export interface ChatDraftSnapshot {
+  draftId: Id;
+  status: TextDraftStatus;
+  kind: 'expense' | 'income';
+  amount: Vnd;
+  occurredOn: IsoDate;
+  walletId: Id | null;
+  categoryId: Id | null;
+  note: string | null;
+}
+
+/** Cổng Hộp giao dịch nháp mà màn hình chat dùng; cài đặt ở `config` để `capture` không phụ thuộc `drafts`. */
+export interface ChatInboxPort {
+  add(drafts: readonly TextDraftItem[]): Promise<Result<void>>;
+  snapshots(draftIds: readonly Id[]): Promise<ChatDraftSnapshot[]>;
+  discard(draftId: Id): Promise<Result<unknown>>;
+}
+
 export interface TextCaptureServiceDeps {
   parser: TextParserEngine;
   clock: Clock;

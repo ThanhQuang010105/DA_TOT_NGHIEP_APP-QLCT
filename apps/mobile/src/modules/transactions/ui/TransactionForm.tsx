@@ -125,6 +125,9 @@ function Form(props: {
   const [bankRefCode, setBankRefCode] = useState<string | null>(null);
   const [duplicateMatch, setDuplicateMatch] = useState<DuplicateTransactionMatch | null>(null);
   const [zoomReceipt, setZoomReceipt] = useState(false);
+  // Bản nháp đang giữ kết quả quét; là promise vì người dùng có thể bấm Lưu trước khi ghi xong.
+  const heldDraft = useRef<Promise<string | null>>(Promise.resolve(null));
+  const [held, setHeld] = useState(false);
   const [lowConf, setLowConf] = useState<Set<'amount' | 'categoryId' | 'occurredOn' | 'note'>>(() => new Set());
   const [error, setError] = useState<AppError | null>(null);
   const [busy, setBusy] = useState(false);
@@ -197,6 +200,37 @@ function Form(props: {
     setError(null);
     setDirty(true);
     setEntryMode('manual');
+    holdImageDraft(draft);
+  };
+
+  const holdImageDraft = (draft: TransactionImageDraft) => {
+    const inbox = ui.inbox;
+    const value = draft.amount;
+    if (editing || !inbox || value === null) return;
+    const previous = heldDraft.current;
+    heldDraft.current = (async () => {
+      const oldId = await previous;
+      if (oldId) await inbox.discard(oldId);
+      const id = await inbox.hold({
+        transactionId: newId,
+        kind: draft.kind,
+        amount: value,
+        occurredOn: draft.occurredOn ?? today,
+        walletId,
+        categoryId: draft.categoryId,
+        note: draft.note,
+        lowConfidence: (draft.lowConfidenceFields ?? []).length > 0,
+        imageUri: draft.imageUri ?? null,
+      });
+      setHeld(id !== null);
+      if (id) notifyDataChanged();
+      return id;
+    })().catch(() => null); // Không giữ được thì người dùng vẫn lưu thẳng từ biểu mẫu.
+  };
+
+  const settleHeldDraft = async () => {
+    const id = await heldDraft.current;
+    if (id) await ui.inbox?.settle(id).catch(() => {});
   };
 
   const persistTransaction = async () => {
@@ -227,6 +261,7 @@ function Form(props: {
       if (!editing && ocrImageUri && ui.receipts) {
         await ui.receipts.attachReceipt(newId, ocrImageUri).catch(() => {});
       }
+      await settleHeldDraft();
       setDirty(false);
       notifyDataChanged();
       snackbar.show({ message: editing ? t('tx.saveSuccess.edit') : t('tx.saveSuccess.create') });
@@ -264,6 +299,7 @@ function Form(props: {
       if (ocrImageUri && ui.receipts) {
         await ui.receipts.attachReceipt(dup.existingId, ocrImageUri).catch(() => {});
       }
+      await settleHeldDraft();
       setDirty(false);
       notifyDataChanged();
       snackbar.show({ message: t('capture.dedup.mergedSuccess') });
@@ -362,6 +398,7 @@ function Form(props: {
       ) : (
         <>
           {ocrBanner ? <Banner tone={ocrBanner.tone} text={ocrBanner.text} testID="transaction-ocr-banner" /> : null}
+          {held ? <Banner tone="info" text={t('draft.held')} testID="transaction-draft-held" /> : null}
           {ocrImageUri ? (
             <Card testID="transaction-ocr-thumb">
               <View style={styles.receiptHead}>

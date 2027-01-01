@@ -260,6 +260,10 @@ async function seedAllOfflineTables(db: TestDb): Promise<void> {
     [now, now],
   );
   await db.runAsync(
+    "INSERT INTO drafts (id, transaction_id, status, origin, kind, amount, occurred_on, created_at, updated_at, dirty) VALUES ('dr1', 'tx_dr1', 'pending', 'chat', 'expense', 45000, '2026-12-02', ?, ?, 0)",
+    [now, now],
+  );
+  await db.runAsync(
     "INSERT INTO sync_tombstones (table_name, row_id, user_id, deleted_at) VALUES ('tags', 'tag_deleted', NULL, ?)",
     [now],
   );

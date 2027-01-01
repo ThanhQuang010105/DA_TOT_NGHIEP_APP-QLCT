@@ -21,6 +21,7 @@ const GROUPS: { title: string; items: MenuItem[] }[] = [
   {
     title: 'Tài sản & Kế hoạch tài chính',
     items: [
+      { label: 'Giao dịch chờ xác nhận', sub: 'Khoản nhập từ chat và ảnh hóa đơn', icon: 'inbox', color: colors.warning, href: '/drafts' },
       { label: 'Ví', sub: 'Tiền mặt, ngân hàng & ví điện tử', icon: 'account-balance-wallet', color: colors.primary, href: '/wallets' },
       { label: 'Chuyển tiền', sub: 'Điều chuyển số dư nội bộ giữa các ví', icon: 'swap-horiz', color: colors.transfer, href: '/transfer/new' },
       { label: 'Giao dịch định kỳ', sub: 'Hóa đơn hàng tháng & khoản thu lặp lại', icon: 'event-repeat', color: colors.warning, href: '/recurring' },

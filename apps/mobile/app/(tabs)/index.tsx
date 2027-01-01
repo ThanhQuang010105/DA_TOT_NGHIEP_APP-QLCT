@@ -3,7 +3,7 @@ import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useServices } from '@/config/ServicesContext';
 import { formatDate, formatDayMonth, monthLabel } from '@/core/date';
-import { t } from '@/core/i18n/vi';
+import { t, tf } from '@/core/i18n/vi';
 import { formatVnd } from '@/core/money';
 import { useLoad } from '@/shared/hooks';
 import { Icon, type IconName } from '@/shared/Icon';
@@ -49,6 +49,7 @@ export default function HomeScreen() {
       <ScrollView contentContainerStyle={{ paddingHorizontal: space.md, paddingTop: 4, paddingBottom: 168, gap: 20 }}>
         <BalanceBlock />
         <QuickActionsRow />
+        <PendingDraftsBlock />
         <MonthBlock />
         <BudgetBlock />
         <BillBlock />
@@ -65,6 +66,26 @@ export default function HomeScreen() {
       </Pressable>
       <Fab onPress={() => router.push('/transactions/new')} />
     </View>
+  );
+}
+
+/** Nhắc các khoản trong Hộp giao dịch nháp chưa được xác nhận. */
+function PendingDraftsBlock() {
+  const s = useServices();
+  const router = useRouter();
+  const { state } = useLoad(() => s.drafts.countPending());
+  const count = state.status === 'ready' ? state.data : 0;
+  if (count === 0) return null;
+  return (
+    <Pressable
+      testID="home-drafts"
+      accessibilityRole="button"
+      onPress={() => router.push('/drafts' as never)}
+      style={({ pressed }) => [styles.card, styles.allLink, pressed && styles.pressed]}
+    >
+      <Text style={styles.allText}>{tf('draft.home.pending', { count })}</Text>
+      <Icon name="chevron-right" size={18} color={colors.primaryStrong} />
+    </Pressable>
   );
 }
 

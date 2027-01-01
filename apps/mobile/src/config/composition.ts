@@ -31,6 +31,7 @@ import {
   type TextCaptureService,
   type TextParserEngine,
 } from '@/modules/capture';
+import { createDraftRepo, createDraftsService, type DraftsService } from '@/modules/drafts';
 import { createGoalRepo, createGoalService, type GoalService } from '@/modules/goals';
 import {
   createRecurringRepo,
@@ -107,6 +108,8 @@ export interface AppServices {
   goals: GoalService;
   capture: CaptureService;
   textCapture: TextCaptureService;
+  /** Hộp giao dịch nháp: khoản từ chat / ảnh chờ người dùng xác nhận. */
+  drafts: DraftsService;
   receiptStorage: ReceiptStorageService;
   auth: AuthService;
   sync: SyncService;
@@ -210,6 +213,16 @@ export function composeApp(deps: CompositionDeps): AppServices {
     ids,
   });
 
+  const drafts = createDraftsService({
+    repo: createDraftRepo(db),
+    transactions,
+    transfers,
+    balances,
+    categories: transactionsApi,
+    attachReceipt: (transactionId, imageUri) => receiptStorage.attachReceipt(transactionId, imageUri),
+    clock,
+  });
+
   const onboarding: OnboardingService = {
     async isOnboarded() {
       return (await settings.get('onboarded')) === '1';
@@ -258,6 +271,7 @@ export function composeApp(deps: CompositionDeps): AppServices {
     goals,
     capture,
     textCapture,
+    drafts,
     receiptStorage,
     auth,
     sync,
@@ -266,6 +280,11 @@ export function composeApp(deps: CompositionDeps): AppServices {
     connectivity,
     async runStartupTasks() {
       await recurring.processDue();
+      try {
+        await drafts.maintain();
+      } catch (e) {
+        console.warn('Bảo trì hộp nháp lỗi, bỏ qua:', e);
+      }
     },
   };
 }

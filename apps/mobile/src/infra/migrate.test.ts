@@ -5,14 +5,14 @@ import { MigrationError, getUserVersion, runMigrations, type Migration } from '.
 import { MIGRATIONS } from './migrations';
 
 const TABLES = [
-  'budget_alerts', 'budgets', 'categories', 'goal_contributions', 'goals', 'receipt_images',
+  'budget_alerts', 'budgets', 'categories', 'drafts', 'goal_contributions', 'goals', 'receipt_images',
   'recurring_rules', 'settings', 'sync_state', 'sync_tombstones', 'tags', 'transaction_tags',
   'transactions', 'wallets',
 ];
 
 const SYNCED_TABLES = [
   'wallets', 'categories', 'recurring_rules', 'transactions', 'tags',
-  'transaction_tags', 'budgets', 'budget_alerts', 'goals', 'goal_contributions',
+  'transaction_tags', 'budgets', 'budget_alerts', 'goals', 'goal_contributions', 'drafts',
 ];
 
 test('INFRA-MIG-01: danh sách MIGRATIONS đánh số liên tiếp từ 1 và mỗi bản ghi có tên, SQL hợp lệ', () => {
@@ -26,14 +26,14 @@ test('INFRA-MIG-01: danh sách MIGRATIONS đánh số liên tiếp từ 1 và m�
   });
 });
 
-test('INFRA-MIG-02: mở DB lần đầu tạo đủ bảng, 16 hạng mục mặc định, user_version = 4', async () => {
+test('INFRA-MIG-02: mở DB lần đầu tạo đủ bảng, 16 hạng mục mặc định, user_version = 5', async () => {
   const db = await openMigratedMemoryDb();
   const names = (
     await db.getAllAsync<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
   ).map((r) => r.name);
   for (const t of TABLES) assert.ok(names.includes(t), `thiếu bảng ${t}`);
   assert.equal((await db.getFirstAsync<{ n: number }>('SELECT count(*) AS n FROM categories'))!.n, 16);
-  assert.equal(await getUserVersion(db), 4);
+  assert.equal(await getUserVersion(db), 5);
   const fk = await db.getFirstAsync<{ foreign_keys: number }>('PRAGMA foreign_keys');
   assert.equal(fk!.foreign_keys, 1);
 });
@@ -49,7 +49,7 @@ test('TC-SQL-07: chạy migration hai lần liên tiếp, lần hai không lỗi
   const before = await snap();
   assert.equal(await runMigrations(db, MIGRATIONS), 0);
   assert.equal(await snap(), before);
-  assert.equal(await getUserVersion(db), 4);
+  assert.equal(await getUserVersion(db), 5);
 });
 
 test('INFRA-MIG-03: migration lỗi quay lui toàn bộ và ném MigrationError', async () => {
@@ -81,7 +81,7 @@ test('INFRA-MIG-05: chạy tiếp từ user_version cũ, bỏ qua migration đã
 
 test('INFRA-MIG-06: DB mới hơn app thì từ chối', async () => {
   const db = openMemoryDb();
-  await db.execAsync('PRAGMA user_version = 5');
+  await db.execAsync('PRAGMA user_version = 6');
   await assert.rejects(runMigrations(db, MIGRATIONS), /DB_NEWER_THAN_APP/);
 });
 
@@ -114,7 +114,8 @@ test('INFRA-MIG-07: 0002_auth_sync thêm cột đồng bộ và backfill updated
   assert.equal(await runMigrations(db, MIGRATIONS.slice(0, 2)), 1);
   assert.equal(await getUserVersion(db), 2);
 
-  for (const t of SYNCED_TABLES) {
+  // `drafts` ra đời ở migration 0005 nên chưa có khi mới nâng tới bản 2.
+  for (const t of SYNCED_TABLES.filter((name) => name !== 'drafts')) {
     const cols = (await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${t})`)).map((c) => c.name);
     for (const col of ['user_id', 'synced_at', 'dirty', 'updated_at']) {
       assert.ok(cols.includes(col), `${t} thiếu cột ${col}`);

@@ -17,6 +17,7 @@ export const SYNCED_TABLES = [
   'budget_alerts',
   'goals',
   'goal_contributions',
+  'drafts',
 ] as const;
 
 export interface AuthSession {
@@ -349,6 +350,7 @@ async function upsertSyncState(
 async function wipeUserTablesInTransaction(db: SqlDb): Promise<void> {
   await db.runAsync('DELETE FROM goal_contributions');
   await db.runAsync('DELETE FROM goals');
+  await db.runAsync('DELETE FROM drafts');
   await db.runAsync('DELETE FROM budget_alerts');
   await db.runAsync('DELETE FROM budgets');
   await db.runAsync('DELETE FROM transaction_tags');
